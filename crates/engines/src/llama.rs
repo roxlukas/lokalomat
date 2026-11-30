@@ -177,6 +177,7 @@ pub async fn start(
     let log = File::create(&config.log_file)?;
     let log_err = log.try_clone()?;
 
+    crate::vcrt::place_beside(&config.binary);
     let mut cmd = tokio::process::Command::new(&config.binary);
     cmd.args(&args)
         .current_dir(config.binary.parent().unwrap_or(Path::new(".")))
