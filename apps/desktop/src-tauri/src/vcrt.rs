@@ -5,8 +5,9 @@
 //! without the "Visual C++ Redistributable" does not have them, and Windows
 //! then stops the engine with a modal "VCRUNTIME140_1.dll was not found"
 //! dialog. `build.rs` embeds the DLLs; at start we unpack them into the app
-//! home and put that folder on `PATH`, which every engine process inherits.
-//! An installed runtime in System32 still wins (it comes before `PATH`).
+//! home, put that folder on `PATH` and hand it to `lokalsi_engines::vcrt`,
+//! which copies the DLLs next to each engine binary before it starts: the
+//! program's folder comes before System32, where an old runtime may sit.
 
 use std::path::{Path, PathBuf};
 
@@ -79,6 +80,7 @@ pub fn prepare(home: &Path) -> Prepared {
             // or Tokio start any thread, so nothing reads the environment
             // concurrently.
             unsafe { std::env::set_var("PATH", path) };
+            lokalsi_engines::vcrt::set_dir(dir.clone());
             Prepared::Ready(dir)
         }
         Ok(None) => Prepared::Failed("this build has no Visual C++ runtime embedded".into()),
@@ -91,7 +93,12 @@ pub fn log(prepared: &Prepared) {
     match prepared {
         Prepared::NotNeeded => {}
         Prepared::Ready(dir) => {
-            tracing::debug!(dir = %dir.display(), files = FILES.len(), "Visual C++ runtime ready for engines")
+            tracing::debug!(dir = %dir.display(), files = FILES.len(), "Visual C++ runtime ready for engines");
+            // An old runtime in System32 crashes engines that find it first.
+            tracing::info!(
+                msvcp140 = system_runtime_version().as_deref().unwrap_or("none"),
+                "Visual C++ runtime installed in Windows"
+            );
         }
         Prepared::Failed(e) => {
             tracing::warn!(error = %e, "cannot prepare the Visual C++ runtime; engines may not start on a fresh Windows")
@@ -112,6 +119,53 @@ fn suppress_error_dialogs() {
 
 #[cfg(not(windows))]
 fn suppress_error_dialogs() {}
+
+/// File version of `msvcp140.dll` in System32, e.g. `14.0.24215.1`.
+#[cfg(windows)]
+fn system_runtime_version() -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+    };
+    let system = std::env::var_os("SystemRoot")?;
+    let path = std::path::Path::new(&system).join(r"System32\msvcp140.dll");
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let root: Vec<u16> = "\\".encode_utf16().chain([0]).collect();
+    // SAFETY: plain Win32 calls on a buffer of the size Windows asked for;
+    // `info` points into that buffer and is read while it lives.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(wide.as_ptr(), std::ptr::null_mut());
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        if GetFileVersionInfoW(wide.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let mut info: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        if VerQueryValueW(data.as_ptr().cast(), root.as_ptr(), &mut info, &mut len) == 0
+            || info.is_null()
+            || (len as usize) < std::mem::size_of::<VS_FIXEDFILEINFO>()
+        {
+            return None;
+        }
+        let info = &*(info as *const VS_FIXEDFILEINFO);
+        let (ms, ls) = (info.dwFileVersionMS, info.dwFileVersionLS);
+        Some(format!(
+            "{}.{}.{}.{}",
+            ms >> 16,
+            ms & 0xffff,
+            ls >> 16,
+            ls & 0xffff
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+fn system_runtime_version() -> Option<String> {
+    None
+}
 
 #[cfg(test)]
 mod tests {
@@ -154,6 +208,15 @@ mod tests {
         assert_eq!(parts, vec![dir.clone(), PathBuf::from(other)]);
         let alone: Vec<PathBuf> = std::env::split_paths(&path_with(&dir, None)).collect();
         assert_eq!(alone, vec![dir]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_the_system_runtime_version() {
+        // Not every Windows has one; when it does, it is a 14.x file.
+        if let Some(v) = system_runtime_version() {
+            assert!(v.starts_with("14."), "{v}");
+        }
     }
 
     #[cfg(windows)]

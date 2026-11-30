@@ -36,8 +36,9 @@ Option 2.
 - At start (`vcrt::prepare`, first thing in `run_with`) the app writes them to
   `<app home>/runtime/vcrt` (only when missing or of another size) and puts
   that folder at the front of its own `PATH`. Every engine process inherits
-  it. A runtime installed in System32 still wins, since Windows searches
-  System32 before `PATH`.
+  it. Before an engine starts, the DLLs its folder lacks are also copied next
+  to the binary (`lokalsi_engines::vcrt::place_beside`), see the amendment
+  below.
 - The app also calls `SetErrorMode(SEM_FAILCRITICALERRORS |
   SEM_NOOPENFILEERRORBOX)`, which children inherit: a missing DLL ends the
   engine with an exit code instead of a blocking dialog.
@@ -52,3 +53,23 @@ Option 2.
 - Other processes the app starts (MCP servers, Python) also see the folder on
   `PATH`; it only adds the standard runtime.
 - macOS (`dyld: Library not loaded`) is still not covered.
+
+## Amendment (2026-11-27): DLLs next to each engine
+
+The first version only used `PATH`. A user's laptop (Intel Iris Xe, 0.2.8)
+had the Visual C++ 2015 runtime in System32 (`msvcp140.dll` 14.00.24215),
+which has no `vcruntime140_1.dll`. Windows searches System32 before `PATH`,
+so `llama-server.exe` loaded the old `msvcp140.dll` from System32 and the new
+`vcruntime140_1.dll` from our folder and crashed with `0xC0000005` before its
+first log line (0.2.7 had ended with `0xC0000135`, DLL not found). Copying
+the DLLs next to `llama-server.exe` fixed it.
+
+- The desktop app hands the unpacked folder to `lokalsi_engines::vcrt`;
+  `llama::start` and `cli::run` copy the DLLs the engine folder lacks next to
+  the binary before spawning it. The program's folder comes before System32.
+- Files already in the engine folder are kept: an engine may ship its own
+  copy, and a running engine locks them. Copies from an older app version
+  stay until the engine is reinstalled; any of ours is new enough.
+- At start the app logs the version of `msvcp140.dll` in System32 (`none`
+  when absent) to make such reports easy to read.
+- `PATH` stays for other programs the app starts.

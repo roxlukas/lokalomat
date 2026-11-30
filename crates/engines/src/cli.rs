@@ -102,6 +102,7 @@ pub async fn run(
         job.binary.display()
     );
 
+    crate::vcrt::place_beside(job.binary);
     let mut cmd = tokio::process::Command::new(job.binary);
     cmd.args(&job.args)
         .envs(job.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))

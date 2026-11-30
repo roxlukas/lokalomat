@@ -13,6 +13,7 @@ pub mod scheduler;
 pub mod service;
 pub mod syslibs;
 pub mod tools;
+pub mod vcrt;
 
 use serde::{Deserialize, Serialize};
 
