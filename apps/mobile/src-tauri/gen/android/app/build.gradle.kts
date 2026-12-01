@@ -27,10 +27,10 @@ val keystoreProperties = Properties().apply {
 
 android {
     compileSdk = 37
-    namespace = "pl.lokalsi.mobile"
+    namespace = "pl.aitransformation.lokalomat"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "pl.lokalsi.mobile"
+        applicationId = "pl.aitransformation.lokalomat"
         minSdk = 26
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

@@ -920,6 +920,8 @@
     "loading": "Loading…",
     "forget": "Forget this computer",
     "modes": "Modes",
+    "thinking": "The model is thinking…",
+    "proOnly": "Only in the Pro version of the computer app.",
     "modeMissing": "This mode is not ready on the computer. Download a model in Models.",
     "working": "The computer is working…",
     "send": "Send",
@@ -948,7 +950,8 @@
       "gallery": "Gallery"
     },
     "chat": {
-      "placeholder": "Write a message…"
+      "placeholder": "Write a message…",
+      "stop": "Stop"
     },
     "record": {
       "start": "Record",

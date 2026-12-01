@@ -374,12 +374,53 @@ impl ModeRunner {
         progress: &mut dyn Progress,
         cancel: &CancellationToken,
     ) -> Result<(String, String), ModeError> {
+        self.chat_stream(messages, model, params, progress, cancel, &mut |_| {})
+            .await
+    }
+
+    /// [`Self::chat`] that reports the answer to `on_piece` while it is written:
+    /// [`Piece::Thinking`] once when the model starts to reason (the reasoning
+    /// itself is left out), then the text. Returns the whole answer too.
+    pub async fn chat_stream(
+        &self,
+        messages: &[ChatMessage],
+        model: Option<&ModelRef>,
+        params: &ChatParams,
+        progress: &mut dyn Progress,
+        cancel: &CancellationToken,
+        on_piece: &mut (dyn FnMut(Piece<'_>) + Send),
+    ) -> Result<(String, String), ModeError> {
         let load = self.load_request(model)?;
+        let mut filter = ThinkFilter::default();
+        let mut said_thinking = false;
         let out = self
             .llm
-            .complete(&load, messages, params, cancel, &mut |s| progress.status(s))
+            .complete_with(
+                &load,
+                messages,
+                params,
+                cancel,
+                &mut |s| progress.status(s),
+                &mut |content, reasoning| {
+                    let shown = filter.push(content);
+                    if !said_thinking
+                        && shown.is_empty()
+                        && (!reasoning.is_empty() || filter.thinking())
+                    {
+                        said_thinking = true;
+                        on_piece(Piece::Thinking);
+                    }
+                    if !shown.is_empty() {
+                        on_piece(Piece::Text(&shown));
+                    }
+                },
+            )
             .await
             .map_err(|(code, detail)| ModeError::new(code, detail))?;
+        let tail = filter.finish();
+        if !tail.is_empty() {
+            on_piece(Piece::Text(&tail));
+        }
         let answer = strip_think(&out.content);
         if answer.is_empty() {
             // A thinking model can use the whole answer limit before it answers.
@@ -496,6 +537,106 @@ impl ModeRunner {
 }
 
 /// Drops a leading `<think>…</think>` block some models put in the content.
+/// What a streamed answer reports while it is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Piece<'a> {
+    /// The model is reasoning before it answers (sent once, without the reasoning itself).
+    Thinking,
+    /// A piece of the answer.
+    Text(&'a str),
+}
+
+/// Hides a leading `<think>…</think>` block of a streamed answer and the
+/// blank space before the answer, like [`strip_think`] does for a whole one.
+/// Most engines send the reasoning separately; this is for those that do not.
+#[derive(Debug, Default)]
+pub struct ThinkFilter {
+    state: ThinkState,
+    held: String,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum ThinkState {
+    /// Nothing decided yet: the start may still turn out to be `<think>`.
+    #[default]
+    Start,
+    InThink,
+    /// After the block: only the blank space before the answer is cut.
+    Lead,
+    Answer,
+}
+
+impl ThinkFilter {
+    const OPEN: &'static str = "<think>";
+    const CLOSE: &'static str = "</think>";
+
+    /// The part of `piece` (and of what was held back) that belongs to the answer.
+    pub fn push(&mut self, piece: &str) -> String {
+        self.held.push_str(piece);
+        loop {
+            match self.state {
+                ThinkState::Answer => return std::mem::take(&mut self.held),
+                ThinkState::Lead => {
+                    let rest = self.held.trim_start().to_owned();
+                    self.held.clear();
+                    if !rest.is_empty() {
+                        self.state = ThinkState::Answer;
+                    }
+                    return rest;
+                }
+                ThinkState::Start => {
+                    let text = self.held.trim_start();
+                    if text.is_empty() || Self::OPEN.starts_with(text) {
+                        // Could still become `<think>`: wait for more.
+                        return String::new();
+                    }
+                    if let Some(rest) = text.strip_prefix(Self::OPEN) {
+                        self.held = rest.to_owned();
+                        self.state = ThinkState::InThink;
+                    } else {
+                        self.held = text.to_owned();
+                        self.state = ThinkState::Answer;
+                    }
+                }
+                ThinkState::InThink => {
+                    if let Some(end) = self.held.find(Self::CLOSE) {
+                        self.held = self.held[end + Self::CLOSE.len()..].to_owned();
+                        self.state = ThinkState::Lead;
+                    } else {
+                        // Keep only what could be the start of the closing tag.
+                        let keep = (1..Self::CLOSE.len())
+                            .rev()
+                            .find(|&n| {
+                                self.held.len() >= n
+                                    && self.held.is_char_boundary(self.held.len() - n)
+                                    && Self::CLOSE.starts_with(&self.held[self.held.len() - n..])
+                            })
+                            .unwrap_or(0);
+                        let cut = self.held.len() - keep;
+                        self.held.drain(..cut);
+                        return String::new();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Inside a `<think>` block now.
+    pub fn thinking(&self) -> bool {
+        self.state == ThinkState::InThink
+    }
+
+    /// What is still held back when the stream ends (a start like `<th` that
+    /// never became a tag). An unclosed block stays hidden.
+    pub fn finish(&mut self) -> String {
+        let held = std::mem::take(&mut self.held);
+        match self.state {
+            ThinkState::Start => held.trim_start().to_owned(),
+            _ => String::new(),
+        }
+    }
+}
+
 pub fn strip_think(text: &str) -> String {
     let t = text.trim();
     if let Some(rest) = t.strip_prefix("<think>")
@@ -514,6 +655,28 @@ mod tests {
     fn think_blocks_are_removed() {
         assert_eq!(strip_think("<think>hmm</think>\n Wynik"), "Wynik");
         assert_eq!(strip_think(" Wynik "), "Wynik");
+    }
+
+    fn filtered(pieces: &[&str]) -> String {
+        let mut f = ThinkFilter::default();
+        let mut out: String = pieces.iter().map(|p| f.push(p)).collect();
+        out.push_str(&f.finish());
+        out
+    }
+
+    #[test]
+    fn streamed_think_blocks_are_hidden() {
+        assert_eq!(filtered(&["<think>hmm</think>\n Wynik"]), "Wynik");
+        assert_eq!(
+            filtered(&["<th", "ink>hm", "m</thi", "nk>", "\n", "Wy", "nik"]),
+            "Wynik"
+        );
+        assert_eq!(filtered(&["  Wy", "nik "]), "Wynik ");
+        // Not a tag after all.
+        assert_eq!(filtered(&["<th", "e end"]), "<the end");
+        assert_eq!(filtered(&["<th"]), "<th");
+        // Never closed: nothing to show (the caller reports an empty answer).
+        assert_eq!(filtered(&["<think>no end"]), "");
     }
 
     #[test]

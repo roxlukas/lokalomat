@@ -15,10 +15,12 @@ use lokalsi_api_gateway::api::{
     DecisionJobRequest, DecisionQuestion, GalleryItem, ImageRequest, Info, JobView, ModelOption,
     MusicJobRequest, SpeechRequest, Transcription, Turn, Voice,
 };
-use lokalsi_api_gateway::client::{self, ClientError, Connection, Credentials};
+use lokalsi_api_gateway::client::{self, ChatChunk, ClientError, Connection, Credentials};
 use lokalsi_api_gateway::pairing::QrPayload;
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{Manager, State};
+use tokio_util::sync::CancellationToken;
 
 use store::Store;
 
@@ -56,6 +58,8 @@ struct AppState {
     creds: Mutex<Option<Credentials>>,
     /// Where models for the phone itself are kept (`lokalsi-phone-models`).
     phone_root: std::path::PathBuf,
+    /// The answer of the computer that is being streamed (`chat_stream`), for `chat_cancel`.
+    chat_cancel: Mutex<Option<CancellationToken>>,
 }
 
 impl AppState {
@@ -265,6 +269,97 @@ async fn chat(
 ) -> Res<String> {
     tracing::debug!(messages = messages.len(), model = ?model, "chat");
     Ok(state.connection()?.chat(messages, model.as_deref()).await?)
+}
+
+/// What `chat_stream` tells the UI while the computer answers (ADR 0046).
+#[derive(Debug, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum ChatEvent {
+    /// The model reasons before it answers (said once; the reasoning is not sent).
+    Thinking,
+    /// A piece of the answer.
+    Token {
+        text: String,
+    },
+    Done,
+    /// `chat_cancel` stopped it.
+    Cancelled,
+    Error {
+        code: String,
+        message: String,
+    },
+}
+
+/// [`chat`] that sends the answer to `on_event` piece by piece. Always ends
+/// with `done`, `cancelled` or `error`. A new call stops the one before it.
+#[tauri::command]
+async fn chat_stream(
+    messages: Vec<Turn>,
+    model: Option<String>,
+    on_event: Channel<ChatEvent>,
+    state: State<'_, AppState>,
+) -> Res<()> {
+    let conn = state.connection()?;
+    let cancel = CancellationToken::new();
+    if let Some(old) = state
+        .chat_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .replace(cancel.clone())
+    {
+        old.cancel();
+    }
+    tracing::debug!(messages = messages.len(), model = ?model, "chat (streamed)");
+    let stop = cancel.clone();
+    let tokens = &on_event;
+    let mut pieces = 0u32;
+    let mut on_text = |chunk: ChatChunk| {
+        let event = match chunk {
+            ChatChunk::Thinking => ChatEvent::Thinking,
+            ChatChunk::Text(text) => {
+                pieces += 1;
+                ChatEvent::Token { text }
+            }
+        };
+        if tokens.send(event).is_err() {
+            // The screen is gone: nobody reads the answer.
+            stop.cancel();
+        }
+    };
+    let result = tokio::select! {
+        // Leaving this branch drops the call, which closes the connection and
+        // so stops the model on the computer.
+        r = conn.chat_stream(messages, model.as_deref(), &mut on_text) => Some(r),
+        _ = cancel.cancelled() => None,
+    };
+    let event = match result {
+        Some(Ok(())) => ChatEvent::Done,
+        Some(Err(e)) => {
+            let e = MobileError::from(e);
+            tracing::warn!(code = %e.code, "streamed chat failed");
+            ChatEvent::Error {
+                code: e.code,
+                message: e.message,
+            }
+        }
+        None => ChatEvent::Cancelled,
+    };
+    tracing::info!(pieces, "streamed chat ended");
+    let _ = on_event.send(event);
+    Ok(())
+}
+
+/// Stops the answer `chat_stream` is streaming (the computer stops too).
+#[tauri::command]
+fn chat_cancel(state: State<'_, AppState>) {
+    if let Some(token) = state
+        .chat_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take()
+    {
+        token.cancel();
+    }
 }
 
 /// `audio`: the recording as base64; `ext`: its file type (`webm`, `m4a`, `wav`).
@@ -502,6 +597,7 @@ pub fn run() {
                 pairing_abort: Mutex::new(None),
                 creds: Mutex::new(creds),
                 phone_root: dir.join("phone-models"),
+                chat_cancel: Mutex::new(None),
             });
             app.manage(phone_llm::Downloads::default());
             Ok(())
@@ -523,6 +619,8 @@ pub fn run() {
             pair_cancel,
             info,
             chat,
+            chat_stream,
+            chat_cancel,
             transcribe,
             speak,
             image,

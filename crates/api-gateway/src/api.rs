@@ -57,6 +57,11 @@ pub struct Info {
     /// Older computers do not send it (= free).
     #[serde(default)]
     pub pro: bool,
+    /// The computer is the free edition: it has no speech, transcription, image,
+    /// song or gallery routes, so the phone greys those tabs out. Older computers
+    /// do not send it (= tabs as before).
+    #[serde(default)]
+    pub free: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,13 +93,18 @@ pub fn model_id(model: &str, variant: &str) -> String {
     format!("{model}:{variant}")
 }
 
-/// `POST /v1/chat/completions` (non-streaming subset).
+/// `POST /v1/chat/completions`. With `stream: true` the answer comes as
+/// server-sent events ([`crate::sse`], ADR 0046); without it, as one JSON body.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatRequest {
     pub messages: Vec<Turn>,
     /// A [`ModelOption::id`]; `None` = the computer's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Ask for the answer piece by piece. Computers that predate ADR 0046 ignore
+    /// it and answer with one JSON body, which the phone also accepts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stream: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

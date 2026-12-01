@@ -12,7 +12,7 @@ use lokalsi_core::catalog::{Modality, ModelRef};
 use lokalsi_core::edition::Edition;
 use lokalsi_core::jobs::{Job, JobKind, JobStatus, Jobs};
 use lokalsi_engines::llama::{ChatMessage, ChatParams};
-use lokalsi_engines::modes::{ModeError, ModeRunner, ModelResolver};
+use lokalsi_engines::modes::{ModeError, ModeRunner, ModelResolver, Piece};
 use lokalsi_engines::queue::output_files;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -21,7 +21,7 @@ use crate::api::{
     DecisionAnswer, DecisionJobRequest, JobFile, JobView, ModelOption, Turn, content_type_of,
     model_id, split_model_id,
 };
-use crate::server::{ApiError, Backend, BoxFut};
+use crate::server::{ApiError, Backend, BoxFut, ChatPiece};
 
 /// Answers "is the computer in Expert mode?": decisions are Expert-only (ADR 0013, 0024).
 pub type ExpertFlag = Box<dyn Fn() -> bool + Send + Sync>;
@@ -252,6 +252,52 @@ impl Backend for ModesBackend {
                     .await
             })
         }))
+    }
+
+    fn chat_stream(
+        &self,
+        messages: Vec<Turn>,
+        model: Option<String>,
+        mut sink: crate::server::TextSink,
+    ) -> BoxFut<'_, Result<String, ApiError>> {
+        let modes = Arc::clone(&self.modes);
+        let model = match model_ref(model) {
+            Ok(m) => m,
+            Err(e) => return Box::pin(async { Err(e) }),
+        };
+        Box::pin(async move {
+            let (_answer, name) = detached(move |cancel| {
+                Box::pin(async move {
+                    let msgs: Vec<ChatMessage> = messages
+                        .into_iter()
+                        .filter(|t| matches!(t.role.as_str(), "system" | "user" | "assistant"))
+                        .map(|t| ChatMessage::text(&t.role, t.content))
+                        .collect();
+                    // The phone left: stop the model instead of writing to nobody.
+                    let stop = cancel.clone();
+                    modes
+                        .chat_stream(
+                            &msgs,
+                            model.as_ref(),
+                            &ChatParams::default(),
+                            &mut (),
+                            &cancel,
+                            &mut |piece| {
+                                let piece = match piece {
+                                    Piece::Thinking => ChatPiece::Thinking,
+                                    Piece::Text(t) => ChatPiece::Text(t.to_owned()),
+                                };
+                                if !sink(piece) {
+                                    stop.cancel();
+                                }
+                            },
+                        )
+                        .await
+                })
+            })
+            .await?;
+            Ok(name)
+        })
     }
 
     fn start_decision(&self, device: &str, r: DecisionJobRequest) -> Result<JobView, ApiError> {

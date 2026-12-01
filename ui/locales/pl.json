@@ -920,6 +920,8 @@
     "loading": "Ładowanie…",
     "forget": "Zapomnij ten komputer",
     "modes": "Tryby",
+    "thinking": "Model myśli…",
+    "proOnly": "Tylko w wersji Pro programu na komputerze.",
     "modeMissing": "Ten tryb nie jest gotowy na komputerze. Pobierz model w widoku Modele.",
     "working": "Komputer pracuje…",
     "send": "Wyślij",
@@ -948,7 +950,8 @@
       "gallery": "Galeria"
     },
     "chat": {
-      "placeholder": "Napisz wiadomość…"
+      "placeholder": "Napisz wiadomość…",
+      "stop": "Zatrzymaj"
     },
     "record": {
       "start": "Nagrywaj",

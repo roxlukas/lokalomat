@@ -1,4 +1,4 @@
-package pl.lokalsi.mobile
+package pl.aitransformation.lokalomat
 
 import android.content.pm.PackageManager
 import android.os.Build

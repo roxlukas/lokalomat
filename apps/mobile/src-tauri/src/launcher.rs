@@ -8,9 +8,9 @@
 //! done when the wanted alias is not enabled yet. The UI asks for it when the
 //! app goes to the background, so the launcher refresh never interrupts work.
 
-/// Alias class names, relative to the manifest namespace `pl.lokalsi.mobile`.
-const FREE: &str = "pl.lokalsi.mobile.LauncherFree";
-const PRO: &str = "pl.lokalsi.mobile.LauncherPro";
+/// Alias class names, relative to the manifest namespace `pl.aitransformation.lokalomat`.
+const FREE: &str = "pl.aitransformation.lokalomat.LauncherFree";
+const PRO: &str = "pl.aitransformation.lokalomat.LauncherPro";
 
 /// `(alias to enable, alias to disable)` for the edition.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]

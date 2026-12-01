@@ -8,6 +8,7 @@
 //!
 //! * [`api`] – request/response types shared by the desktop and the phone,
 //! * [`pairing`] – QR payload, comparison code, device identity,
+//! * [`sse`] – the streamed chat answer (ADR 0046),
 //! * [`tls`] – certificate fingerprint and the pinning verifier,
 //! * `server` / `backend` / `thumbs` – the gateway in the desktop app (feature `server`),
 //! * `openai` – the local OpenAI-compatible server for agents (M5c, ADR 0025),
@@ -16,6 +17,7 @@
 
 pub mod api;
 pub mod pairing;
+pub mod sse;
 pub mod tls;
 
 #[cfg(feature = "server")]
