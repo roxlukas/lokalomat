@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use lokalsi_core::chats::{Chats, ContextUsage, Message, MessageStatus, Role};
 use lokalsi_core::db::{Db, DbError, now_secs};
-use lokalsi_core::model_params::ModelSettings;
+use lokalsi_core::model_params::{ContextOverflow, ModelParams, ModelSettings};
 use lokalsi_hwprobe::{ESTIMATE_CTX_TOKENS, kv_per_1k_mb};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::install::{self, InstallError};
 use crate::llama::{
-    self, ChatError, ChatMessage, ChatParams, RunningServer, ServerConfig, StartError,
+    self, ChatError, ChatMessage, ChatParams, DraftLaunch, LaunchExtras, RunningServer,
+    ServerConfig, StartError,
 };
 use crate::manifest::{Build, EngineManifest};
 use crate::scheduler::Scheduler;
@@ -345,7 +346,8 @@ struct Inner {
     loaded: Option<LoadedModel>,
     /// `-ngl` the loaded model was started with (not on `LoadedModel`, which
     /// other crates build; ADR 0036).
-    loaded_gpu_layers: Option<u32>,
+    /// Inspector arguments the running server was started with.
+    loaded_extras: LaunchExtras,
     error: Option<String>,
 }
 
@@ -408,7 +410,7 @@ impl EngineService {
                 install_cancel: None,
                 server: None,
                 loaded: None,
-                loaded_gpu_layers: None,
+                loaded_extras: LaunchExtras::default(),
                 error: None,
             }),
             generation: Arc::new(tokio::sync::Mutex::new(())),
@@ -469,7 +471,7 @@ impl EngineService {
                 install_cancel: None,
                 server: None,
                 loaded: None,
-                loaded_gpu_layers: None,
+                loaded_extras: LaunchExtras::default(),
                 error: None,
             }),
             generation: Arc::new(tokio::sync::Mutex::new(())),
@@ -890,13 +892,13 @@ impl EngineService {
             return Err((error_codes::MODEL_FILES, req.path.display().to_string()));
         }
         self.set_state(EngineState::Starting, None);
-        let gpu_layers = self.gpu_layers(req);
+        let extras = self.launch_extras(req);
         let config = ServerConfig {
             binary,
             model_path: req.path.clone(),
             ctx,
             kv_compact: req.kv_compact,
-            gpu_layers,
+            extras: extras.clone(),
             log_file: self.log_path.clone(),
             launch: self.manifest.launch.clone(),
         };
@@ -915,11 +917,11 @@ impl EngineService {
                         ctx,
                         kv_compact: req.kv_compact,
                     });
-                    inner.loaded_gpu_layers = gpu_layers;
+                    inner.loaded_extras = extras.clone();
                 }
                 self.set_state(EngineState::Running, None);
                 if let Some(s) = self.scheduler() {
-                    s.resident_loaded(&self.slot, &req.name, self.gpu_memory_mb(req, gpu_layers));
+                    s.resident_loaded(&self.slot, &req.name, self.gpu_memory_mb(req, &extras));
                 }
                 self.watch_crash(exited);
                 Ok(())
@@ -942,7 +944,7 @@ impl EngineService {
 
     /// True when `req` with context `ctx` needs a (re)start of the server.
     fn needs_load(&self, req: &LoadRequest, ctx: u32) -> bool {
-        let gpu_layers = self.gpu_layers(req);
+        let extras = self.launch_extras(req);
         let inner = self.lock();
         !matches!(
             (&inner.server, &inner.loaded),
@@ -952,7 +954,7 @@ impl EngineService {
                     && loaded.variant_id == req.variant_id
                     && loaded.ctx >= ctx
                     && loaded.kv_compact == req.kv_compact
-                    && inner.loaded_gpu_layers == gpu_layers
+                    && inner.loaded_extras == extras
         )
     }
 
@@ -1028,8 +1030,11 @@ impl EngineService {
             .unwrap_or_else(|p| p.into_inner())
             .insert(message_id, cancel.clone());
         let started = Instant::now();
-        let params = self.with_model_defaults(&model, params);
-        self.run_chat_inner(message_id, &model, &params, &cancel)
+        let defaults = self.model_params(&model);
+        let params = self
+            .with_model_defaults(&model, params)
+            .with_chat_defaults(&defaults);
+        self.run_chat_inner(message_id, &model, &params, &defaults, &cancel)
             .await;
         self.jobs
             .lock()
@@ -1042,44 +1047,100 @@ impl EngineService {
         );
     }
 
-    /// Layers on the GPU set in the Inspector for `req` (ADR 0036); `None` = Auto.
-    fn gpu_layers(&self, req: &LoadRequest) -> Option<u32> {
-        match ModelSettings::new(&self.db).get(&req.model_id, &req.variant_id) {
-            Ok(p) => p.gpu_layers,
+    /// `llama-server` arguments set in the Inspector for `req` (ADR 0036,
+    /// 0044); Auto when they cannot be read. A draft model that is no longer
+    /// installed is left out.
+    fn launch_extras(&self, req: &LoadRequest) -> LaunchExtras {
+        let params = match ModelSettings::new(&self.db).get(&req.model_id, &req.variant_id) {
+            Ok(p) => p,
             Err(e) => {
-                tracing::warn!(error = %e, model = %req.model_id, "cannot read model parameters, GPU layers on Auto");
-                None
+                tracing::warn!(error = %e, model = %req.model_id, "cannot read model parameters, load values on Auto");
+                return LaunchExtras::default();
             }
+        };
+        let draft = params.draft.as_ref().and_then(|d| {
+            let path = self.model_file(&d.model_id, &d.variant_id);
+            if path.is_none() {
+                tracing::warn!(model = %req.model_id, draft = %d.model_id, "draft model is not installed, speculative decoding off");
+            }
+            path.map(|path| DraftLaunch {
+                path,
+                p_min: params.draft_p_min,
+                n_min: params.draft_min,
+                n_max: params.draft_max,
+            })
+        });
+        LaunchExtras {
+            gpu_layers: params.gpu_layers,
+            cpu_threads: params.cpu_threads,
+            draft,
         }
     }
 
-    /// GPU memory `req` needs with `gpu_layers` on the card: the estimate
-    /// scaled by the share of layers (the rest stays in RAM).
-    fn gpu_memory_mb(&self, req: &LoadRequest, gpu_layers: Option<u32>) -> u64 {
-        let Some(n) = gpu_layers else {
-            return req.memory_estimate_mb;
-        };
-        let total = lokalsi_core::gguf::block_count(&req.path)
-            .inspect_err(|e| tracing::debug!(error = %e, path = %req.path.display(), "cannot read layer count"))
-            .ok()
-            .flatten();
-        gpu_share_mb(req.memory_estimate_mb, n, total)
+    /// The installed GGUF model file of a variant (not a vision projector).
+    fn model_file(&self, model_id: &str, variant_id: &str) -> Option<PathBuf> {
+        let files = self
+            .db
+            .installed_files()
+            .inspect_err(|e| tracing::warn!(error = %e, "cannot read installed files"))
+            .ok()?;
+        files
+            .into_iter()
+            .filter(|f| f.model_id == model_id && f.variant_id == variant_id)
+            .map(|f| PathBuf::from(f.local_path))
+            .find(|p| {
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                name.ends_with(".gguf") && !name.contains("mmproj") && p.is_file()
+            })
     }
 
-    /// `params` with the model's Inspector defaults filled in (ADR 0036).
-    fn with_model_defaults(&self, model: &LoadRequest, params: ChatParams) -> ChatParams {
-        let params = match ModelSettings::new(&self.db).get(&model.model_id, &model.variant_id) {
-            Ok(defaults) => params.with_model_defaults(&defaults),
-            Err(e) => {
-                tracing::warn!(error = %e, model = %model.model_id, "cannot read model parameters, using Auto");
-                params
+    /// GPU memory `req` needs with the Inspector's arguments: the estimate
+    /// scaled by the share of layers on the card (the rest stays in RAM),
+    /// plus the draft model's file.
+    fn gpu_memory_mb(&self, req: &LoadRequest, extras: &LaunchExtras) -> u64 {
+        let main = match extras.gpu_layers {
+            None => req.memory_estimate_mb,
+            Some(n) => {
+                let total = lokalsi_core::gguf::block_count(&req.path)
+                    .inspect_err(|e| tracing::debug!(error = %e, path = %req.path.display(), "cannot read layer count"))
+                    .ok()
+                    .flatten();
+                gpu_share_mb(req.memory_estimate_mb, n, total)
             }
         };
+        let draft = extras
+            .draft
+            .as_ref()
+            .and_then(|d| std::fs::metadata(&d.path).ok())
+            .map_or(0, |m| m.len().div_ceil(1024 * 1024));
+        main + draft
+    }
+
+    /// The model's Inspector values (ADR 0036, 0044); Auto when unreadable.
+    fn model_params(&self, model: &LoadRequest) -> ModelParams {
+        ModelSettings::new(&self.db)
+            .get(&model.model_id, &model.variant_id)
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, model = %model.model_id, "cannot read model parameters, using Auto");
+                ModelParams::default()
+            })
+    }
+
+    /// `params` with the model's Inspector sampling defaults filled in (ADR 0036).
+    fn with_model_defaults(&self, model: &LoadRequest, params: ChatParams) -> ChatParams {
+        let params = params.with_model_defaults(&self.model_params(model));
         tracing::debug!(
             model = %model.model_id,
             temperature = ?params.temperature,
             top_p = ?params.top_p,
             top_k = ?params.top_k,
+            min_p = ?params.min_p,
+            repeat_penalty = ?params.repeat_penalty,
+            presence_penalty = ?params.presence_penalty,
+            max_tokens = ?params.max_tokens,
             "sampling parameters"
         );
         params
@@ -1090,13 +1151,14 @@ impl EngineService {
         message_id: i64,
         model: &LoadRequest,
         params: &ChatParams,
+        defaults: &ModelParams,
         cancel: &CancellationToken,
     ) {
         let chats = Chats::new(&self.db);
         let Ok(Some(target)) = chats.message(message_id) else {
             return;
         };
-        let history: Vec<ChatMessage> = match chats.messages(target.session_id) {
+        let mut history: Vec<ChatMessage> = match chats.messages(target.session_id) {
             Ok(all) => all
                 .into_iter()
                 // Earlier turns only; failed/cancelled answers are not fed back to the model.
@@ -1120,6 +1182,12 @@ impl EngineService {
                 return;
             }
         };
+        // The Inspector's system prompt leads the conversation (ADR 0044).
+        if let Some(prompt) = defaults.system_prompt()
+            && history.first().is_none_or(|m| m.role != "system")
+        {
+            history.insert(0, ChatMessage::text("system", prompt));
+        }
 
         // Wait for any running generation (one slot).
         self.update_message(message_id, MessageStatus::Queued, None);
@@ -1154,10 +1222,16 @@ impl EngineService {
         // Tools from enabled MCP servers, only for models that can call tools.
         // Known before loading: their descriptions decide the context window.
         let host = self.tool_host();
-        let tools: Vec<ToolDef> = match (&host, model.supports_tools) {
+        // llama-server refuses a JSON schema together with tools, so structured
+        // output turns the tools off for this chat (ADR 0044).
+        let structured = params.response_format.is_some();
+        let tools: Vec<ToolDef> = match (&host, model.supports_tools && !structured) {
             (Some(h), true) => h.tools().await,
             _ => Vec::new(),
         };
+        if structured && model.supports_tools {
+            tracing::debug!(message_id, "structured output on, tools not offered");
+        }
         let openai_tools: Vec<serde_json::Value> = tools.iter().map(ToolDef::to_openai).collect();
         let ctx = model.context(&openai_tools);
         if !tools.is_empty() {
@@ -1171,7 +1245,7 @@ impl EngineService {
             if let Some(s) = self.scheduler() {
                 let room = s
                     .make_room(
-                        self.gpu_memory_mb(model, self.gpu_layers(model)),
+                        self.gpu_memory_mb(model, &self.launch_extras(model)),
                         &self.slot,
                         false,
                         cancel,
@@ -1240,17 +1314,42 @@ impl EngineService {
             } else {
                 &[]
             };
-            shape = prompt_shape(&convo, offered);
-            let result = stream_with(
-                &self.http,
-                &endpoint,
-                &convo,
-                offered,
-                params,
-                cancel,
-                &mut on_delta,
-            )
-            .await;
+            let overflow = defaults
+                .context_overflow
+                .unwrap_or(ContextOverflow::StopAtLimit);
+            let mut trims = 0;
+            let result = loop {
+                shape = prompt_shape(&convo, offered);
+                let result = stream_with(
+                    &self.http,
+                    &endpoint,
+                    &convo,
+                    offered,
+                    params,
+                    cancel,
+                    &mut on_delta,
+                )
+                .await;
+                // Too long for the window: drop older messages as the
+                // Inspector says and try again (ADR 0044).
+                if let Err(failed) = &result
+                    && failed.1.is_context_full()
+                    && failed.0.content.is_empty()
+                    && trims < MAX_OVERFLOW_TRIMS
+                    && trim_history(&mut convo, overflow)
+                {
+                    trims += 1;
+                    tracing::info!(
+                        message_id,
+                        ?overflow,
+                        trims,
+                        kept = convo.len(),
+                        "conversation too long, older messages left out"
+                    );
+                    continue;
+                }
+                break result;
+            };
 
             let out = match result {
                 Ok(out) => out,
@@ -1407,6 +1506,15 @@ impl EngineService {
             out.tokens,
             out.tokens_per_second,
         );
+        if let (Some(drafted), Some(accepted)) = (out.draft_n, out.draft_accepted) {
+            tracing::debug!(message_id, drafted, accepted, "speculative decoding");
+            // Stored only when the user asked to see them under the answer.
+            if defaults.show_draft
+                && let Err(e) = chats.save_draft(message_id, drafted, accepted)
+            {
+                tracing::warn!(error = %e, message_id, "cannot save draft statistics");
+            }
+        }
         let ctx_size = self.lock().loaded.as_ref().map(|l| l.ctx);
         if let (Some(prompt_tokens), Some(ctx_size)) = (out.prompt_tokens, ctx_size) {
             let (system_chars, messages_chars, tools_chars) = shape;
@@ -1517,7 +1625,7 @@ impl EngineService {
             on_status(MessageStatus::LoadingModel);
             if let Some(s) = self.scheduler() {
                 s.make_room(
-                    self.gpu_memory_mb(model, self.gpu_layers(model)),
+                    self.gpu_memory_mb(model, &self.launch_extras(model)),
                     &self.slot,
                     false,
                     cancel,
@@ -1716,6 +1824,59 @@ fn answer_tokens(tokens: Option<i64>, content: &str, reasoning: &str) -> i64 {
     (tokens as f64 * c as f64 / (c + r) as f64).round() as i64
 }
 
+/// How many times one request may be shortened after "context full".
+const MAX_OVERFLOW_TRIMS: u32 = 8;
+
+/// Shortens a conversation that no longer fits the context window
+/// (ADR 0044). Whole turns (a user message with the answers and tool
+/// results after it) are dropped, oldest first, about a quarter of the
+/// droppable text per call. Always kept: the system prompt and the current
+/// turn; with [`ContextOverflow::TruncateMiddle`] also the first turn.
+/// Returns `false` when nothing can be dropped (or the policy is to stop).
+fn trim_history(convo: &mut Vec<ChatMessage>, policy: ContextOverflow) -> bool {
+    if policy == ContextOverflow::StopAtLimit {
+        return false;
+    }
+    let len = |m: &ChatMessage| {
+        m.content.as_deref().map_or(0, |c| c.chars().count())
+            + m.tool_calls
+                .as_ref()
+                .map_or(0, |t| t.to_string().chars().count())
+    };
+    // Starts of turns (user messages) after the leading system messages.
+    let head = convo.iter().take_while(|m| m.role == "system").count();
+    let starts: Vec<usize> = (head..convo.len())
+        .filter(|&i| convo[i].role == "user")
+        .collect();
+    let Some(&current) = starts.last() else {
+        return false;
+    };
+    let skip = usize::from(policy == ContextOverflow::TruncateMiddle);
+    let droppable: Vec<usize> = starts
+        .iter()
+        .copied()
+        .filter(|&i| i < current)
+        .skip(skip)
+        .collect();
+    let Some(&from) = droppable.first() else {
+        return false;
+    };
+    let region: usize = convo[from..current].iter().map(len).sum();
+    let target = region.div_ceil(4);
+    let mut to = current;
+    let mut dropped = 0;
+    for (n, &start) in droppable.iter().enumerate() {
+        let end = droppable.get(n + 1).copied().unwrap_or(current);
+        dropped += convo[start..end].iter().map(len).sum::<usize>();
+        to = end;
+        if dropped >= target {
+            break;
+        }
+    }
+    convo.drain(from..to);
+    true
+}
+
 /// Characters of the system message, the other messages and the tool
 /// definitions of one request, for the context breakdown (ADR 0041).
 fn prompt_shape(convo: &[ChatMessage], tools: &[serde_json::Value]) -> (usize, usize, usize) {
@@ -1776,6 +1937,69 @@ fn gpu_share_mb(estimate_mb: u64, on_gpu: u32, total: Option<u32>) -> u64 {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn overflow_drops_whole_old_turns() {
+        let m = |role: &str, text: &str| ChatMessage::text(role, text);
+        let convo = vec![
+            m("system", "sys"),
+            m("user", "first question"),
+            m("assistant", "first answer"),
+            m("user", "second question"),
+            m("assistant", "second answer"),
+            m("user", "third question"),
+            m("assistant", "third answer"),
+            m("user", "now"),
+        ];
+        let texts = |c: &[ChatMessage]| -> Vec<String> {
+            c.iter()
+                .map(|m| m.content.clone().unwrap_or_default())
+                .collect()
+        };
+
+        let mut stop = convo.clone();
+        assert!(!trim_history(&mut stop, ContextOverflow::StopAtLimit));
+        assert_eq!(stop.len(), convo.len());
+
+        let mut rolling = convo.clone();
+        assert!(trim_history(&mut rolling, ContextOverflow::RollingWindow));
+        assert_eq!(
+            texts(&rolling),
+            [
+                "sys",
+                "second question",
+                "second answer",
+                "third question",
+                "third answer",
+                "now"
+            ]
+        );
+        while trim_history(&mut rolling, ContextOverflow::RollingWindow) {}
+        assert_eq!(
+            texts(&rolling),
+            ["sys", "now"],
+            "system and the current turn stay"
+        );
+
+        let mut middle = convo.clone();
+        assert!(trim_history(&mut middle, ContextOverflow::TruncateMiddle));
+        assert_eq!(
+            texts(&middle),
+            [
+                "sys",
+                "first question",
+                "first answer",
+                "third question",
+                "third answer",
+                "now"
+            ]
+        );
+        while trim_history(&mut middle, ContextOverflow::TruncateMiddle) {}
+        assert_eq!(
+            texts(&middle),
+            ["sys", "first question", "first answer", "now"]
+        );
+    }
 
     #[test]
     fn answer_tokens_leave_reasoning_out() {

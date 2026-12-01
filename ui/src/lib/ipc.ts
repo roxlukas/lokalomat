@@ -44,16 +44,81 @@ export interface AppSettings {
   send_key: SendKey;
 }
 
-/** Inspector defaults of a chat model variant (ADR 0036); null = Auto. */
+/** What the chat does when the conversation no longer fits the context window (ADR 0044). */
+export type ContextOverflow = 'stop_at_limit' | 'truncate_middle' | 'rolling_window';
+
+/** Another installed variant used as a draft model. */
+export interface DraftRef {
+  model_id: string;
+  variant_id: string;
+}
+
+/** Inspector defaults of a chat model variant (ADR 0036, 0044); null = Auto. */
 export interface ModelParams {
+  /** Preset these values were taken from. */
+  preset_id: number | null;
   temperature: number | null;
   top_p: number | null;
   top_k: number | null;
+  min_p: number | null;
+  repeat_penalty: number | null;
+  presence_penalty: number | null;
+  /** Limit of the answer's length in tokens. */
+  max_tokens: number | null;
+  system_prompt: string | null;
+  /** Tokens for thinking; null = unrestricted. */
+  reasoning_budget: number | null;
+  stop: string[];
+  /** JSON schema for structured output. */
+  json_schema: Record<string, unknown> | null;
+  context_overflow: ContextOverflow | null;
   /** Layers on the GPU (Expert): 0 = processor only, `GPU_LAYERS_ALL` = all. */
   gpu_layers: number | null;
+  cpu_threads: number | null;
+  draft: DraftRef | null;
+  draft_p_min: number | null;
+  draft_min: number | null;
+  draft_max: number | null;
+  show_draft: boolean;
 }
 
-export const AUTO_MODEL_PARAMS: ModelParams = { temperature: null, top_p: null, top_k: null, gpu_layers: null };
+export const AUTO_MODEL_PARAMS: ModelParams = {
+  preset_id: null,
+  temperature: null,
+  top_p: null,
+  top_k: null,
+  min_p: null,
+  repeat_penalty: null,
+  presence_penalty: null,
+  max_tokens: null,
+  system_prompt: null,
+  reasoning_budget: null,
+  stop: [],
+  json_schema: null,
+  context_overflow: null,
+  gpu_layers: null,
+  cpu_threads: null,
+  draft: null,
+  draft_p_min: null,
+  draft_min: null,
+  draft_max: null,
+  show_draft: false,
+};
+
+/** A named set of parameters shared by every model (ADR 0044). */
+export interface ParamPreset {
+  id: number;
+  name: string;
+  params: ModelParams;
+}
+
+/** An installed chat model that can draft for another one (ADR 0044). */
+export interface DraftCandidate {
+  model_id: string;
+  variant_id: string;
+  name: string;
+  memory_estimate_mb: number;
+}
 
 /** A newer version found by the updater (ADR 0029). */
 export interface UpdateInfo {
@@ -393,6 +458,9 @@ export interface Message {
   tool_calls: ToolCallRecord[];
   /** Context window use of an answer (ADR 0041); older messages have none. */
   context?: ContextUsage | null;
+  /** Draft tokens proposed and accepted (speculative decoding, ADR 0044). */
+  draft_n?: number | null;
+  draft_accepted?: number | null;
 }
 
 export interface ContextUsage {
@@ -990,6 +1058,15 @@ export const ipc = {
   setModelParams: (modelId: string, variantId: string, params: ModelParams) =>
     call<ModelParams>('set_model_params', { modelId, variantId, params }),
   getModelLayers: (modelId: string, variantId: string) => call<number | null>('get_model_layers', { modelId, variantId }),
+  listParamPresets: () => call<ParamPreset[]>('list_param_presets'),
+  createParamPreset: (name: string, params: ModelParams) => call<ParamPreset>('create_param_preset', { name, params }),
+  updateParamPreset: (id: number, params: ModelParams) => call<void>('update_param_preset', { id, params }),
+  renameParamPreset: (id: number, name: string) => call<void>('rename_param_preset', { id, name }),
+  deleteParamPreset: (id: number) => call<void>('delete_param_preset', { id }),
+  getSessionNotes: (sessionId: number) => call<string>('get_session_notes', { sessionId }),
+  setSessionNotes: (sessionId: number, notes: string) => call<void>('set_session_notes', { sessionId, notes }),
+  listDraftModels: (modelId: string, variantId: string) =>
+    call<DraftCandidate[]>('list_draft_models', { modelId, variantId }),
   setHfToken: (token: string) => call<boolean>('set_hf_token', { token }),
   getMemory: () => call<MemoryStatus>('get_memory'),
   releaseMemory: (key: string) => call<boolean>('release_memory', { key }),

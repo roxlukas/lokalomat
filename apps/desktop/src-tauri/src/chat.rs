@@ -6,7 +6,7 @@ use std::sync::Arc;
 use lokalsi_core::catalog::Modality;
 use lokalsi_core::chats::{Chats, Message, MessageStatus, Role, Session, title_from};
 use lokalsi_core::library::Library;
-use lokalsi_core::model_params::{ModelParams, ModelParamsError, ModelSettings};
+use lokalsi_core::model_params::{ModelParams, ModelParamsError, ModelSettings, Preset};
 use lokalsi_engines::llama::{self, ChatParams};
 use lokalsi_engines::service::{EngineService, EngineStatus, LoadRequest};
 use serde::Serialize;
@@ -374,15 +374,162 @@ pub fn set_model_params(
     params: ModelParams,
     state: State<'_, AppState>,
 ) -> Res<ModelParams> {
-    tracing::debug!(command = "set_model_params", %model_id, %variant_id, ?params);
+    // The values themselves are logged by `ModelSettings::set` without the prompt's text.
+    tracing::debug!(command = "set_model_params", %model_id, %variant_id);
     let store = ModelSettings::new(&state.db);
     store
         .set(&model_id, &variant_id, &params)
-        .map_err(|e| match e {
-            ModelParamsError::OutOfRange(_) => CmdError::new("invalid_params", e.to_string()),
-            ModelParamsError::Db(e) => db_err(e),
-        })?;
+        .map_err(params_err)?;
     store.get(&model_id, &variant_id).map_err(db_err)
+}
+
+fn params_err(e: ModelParamsError) -> CmdError {
+    match e {
+        ModelParamsError::OutOfRange(_) => CmdError::new("invalid_params", e.to_string()),
+        ModelParamsError::PresetName => CmdError::new("preset_name", e.to_string()),
+        ModelParamsError::PresetMissing => CmdError::new("not_found", e.to_string()),
+        ModelParamsError::Db(e) => db_err(e),
+    }
+}
+
+// --- presets (ADR 0044) ------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn list_param_presets(state: State<'_, AppState>) -> Res<Vec<Preset>> {
+    tracing::debug!(command = "list_param_presets");
+    ModelSettings::new(&state.db).presets().map_err(db_err)
+}
+
+#[tauri::command]
+pub fn create_param_preset(
+    name: String,
+    params: ModelParams,
+    state: State<'_, AppState>,
+) -> Res<Preset> {
+    tracing::debug!(command = "create_param_preset");
+    ModelSettings::new(&state.db)
+        .create_preset(&name, &params)
+        .map_err(params_err)
+}
+
+#[tauri::command]
+pub fn update_param_preset(id: i64, params: ModelParams, state: State<'_, AppState>) -> Res<()> {
+    tracing::debug!(command = "update_param_preset", id);
+    ModelSettings::new(&state.db)
+        .update_preset(id, &params)
+        .map_err(params_err)
+}
+
+#[tauri::command]
+pub fn rename_param_preset(id: i64, name: String, state: State<'_, AppState>) -> Res<()> {
+    tracing::debug!(command = "rename_param_preset", id);
+    ModelSettings::new(&state.db)
+        .rename_preset(id, &name)
+        .map_err(params_err)
+}
+
+#[tauri::command]
+pub fn delete_param_preset(id: i64, state: State<'_, AppState>) -> Res<()> {
+    tracing::debug!(command = "delete_param_preset", id);
+    ModelSettings::new(&state.db)
+        .delete_preset(id)
+        .map_err(db_err)
+}
+
+// --- conversation notes (ADR 0044) ---------------------------------------------------------------
+
+/// Longest conversation note accepted (characters).
+const NOTES_MAX: usize = 100_000;
+
+#[tauri::command]
+pub fn get_session_notes(session_id: i64, state: State<'_, AppState>) -> Res<String> {
+    tracing::debug!(command = "get_session_notes", session_id);
+    Chats::new(&state.db)
+        .notes(session_id)
+        .map_err(db_err)?
+        .ok_or_else(|| CmdError::new("not_found", "session"))
+}
+
+#[tauri::command]
+pub fn set_session_notes(session_id: i64, notes: String, state: State<'_, AppState>) -> Res<()> {
+    tracing::debug!(
+        command = "set_session_notes",
+        session_id,
+        chars = notes.chars().count()
+    );
+    if notes.chars().count() > NOTES_MAX {
+        return Err(CmdError::new("invalid_params", "notes too long"));
+    }
+    if !Chats::new(&state.db)
+        .set_notes(session_id, &notes)
+        .map_err(db_err)?
+    {
+        return Err(CmdError::new("not_found", "session"));
+    }
+    Ok(())
+}
+
+// --- draft models (ADR 0044) -------------------------------------------------------------------
+
+/// An installed chat model that can draft for another one.
+#[derive(Debug, Serialize)]
+pub struct DraftCandidate {
+    model_id: String,
+    variant_id: String,
+    name: String,
+    memory_estimate_mb: u64,
+}
+
+/// Installed chat models with the same vocabulary as `model_id`/`variant_id`
+/// and a smaller memory estimate, smallest first: the draft models offered
+/// for speculative decoding.
+#[tauri::command]
+pub fn list_draft_models(
+    model_id: String,
+    variant_id: String,
+    state: State<'_, AppState>,
+) -> Res<Vec<DraftCandidate>> {
+    let main = resolve_model(&state, Some((model_id.clone(), variant_id.clone())))?;
+    let signature = |path: &std::path::Path| {
+        lokalsi_core::gguf::tokenizer_signature(path)
+            .inspect_err(
+                |e| tracing::debug!(error = %e, path = %path.display(), "cannot read tokenizer"),
+            )
+            .ok()
+            .flatten()
+    };
+    let Some(vocab) = signature(&main.path) else {
+        tracing::debug!(command = "list_draft_models", model = %model_id, "main model has no tokenizer metadata");
+        return Ok(Vec::new());
+    };
+    let lib = Library::new(&state.catalog, &state.db);
+    let models = lib.all_models().map_err(db_err)?;
+    let mut out = Vec::new();
+    for (model, _) in models.iter().filter(|(m, _)| m.modality == Modality::Llm) {
+        for variant in &model.variants {
+            if (model.id == model_id && variant.id == variant_id)
+                || variant.memory_estimate_mb >= main.memory_estimate_mb
+            {
+                continue;
+            }
+            // Not installed (or not a chat model file): not offered.
+            let Ok(candidate) = resolve_model(&state, Some((model.id.clone(), variant.id.clone())))
+            else {
+                continue;
+            };
+            if signature(&candidate.path).as_ref() == Some(&vocab) {
+                out.push(DraftCandidate {
+                    model_id: candidate.model_id,
+                    variant_id: candidate.variant_id,
+                    name: candidate.name,
+                    memory_estimate_mb: candidate.memory_estimate_mb,
+                });
+            }
+        }
+    }
+    out.sort_by_key(|c| c.memory_estimate_mb);
+    tracing::debug!(command = "list_draft_models", model = %model_id, found = out.len());
+    Ok(out)
 }
 
 /// Number of layers of an installed chat model (GGUF `block_count`), the top

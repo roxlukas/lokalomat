@@ -234,6 +234,19 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE messages ADD COLUMN context TEXT;
     "#,
+    // Parameter presets, conversation notes and speculative decoding stats (ADR 0044)
+    r#"
+    CREATE TABLE param_presets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        params TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    ALTER TABLE sessions ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+    ALTER TABLE messages ADD COLUMN draft_n INTEGER;
+    ALTER TABLE messages ADD COLUMN draft_accepted INTEGER;
+    "#,
 ];
 
 #[derive(Debug, thiserror::Error)]

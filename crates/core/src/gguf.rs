@@ -1,7 +1,8 @@
 //! Minimal GGUF metadata reader: the number of transformer blocks
 //! (`<arch>.block_count`) for the GPU offload slider (ADR 0036) and the
 //! trained context window (`<arch>.context_length`) for the "Max" context
-//! choice (ADR 0042).
+//! choice (ADR 0042), and the vocabulary that a draft model must share
+//! (ADR 0044).
 //!
 //! Reads the header and key/value pairs only, never the tensors; values that
 //! are not needed are skipped. Supports GGUF v2 and v3 (64-bit counts).
@@ -117,8 +118,47 @@ pub fn context_length(path: &Path) -> io::Result<Option<u32>> {
     arch_value(path, ".context_length")
 }
 
-/// Integer `<general.architecture><suffix>` of the model in `path`.
-fn arch_value(path: &Path, suffix: &str) -> io::Result<Option<u32>> {
+/// Vocabulary of the model in `path`: tokenizer type (`tokenizer.ggml.model`)
+/// and number of tokens. A draft model for speculative decoding must have the
+/// same one as the main model (ADR 0044). `None` when the file does not say.
+pub fn tokenizer_signature(path: &Path) -> io::Result<Option<(String, u64)>> {
+    let Some((mut r, kv_count)) = open_kv(path)? else {
+        return Ok(None);
+    };
+    let mut model: Option<String> = None;
+    let mut tokens: Option<u64> = None;
+    for _ in 0..kv_count {
+        let key = string(&mut r)?;
+        let t = u32_le(&mut r)?;
+        match (key.as_str(), t) {
+            ("tokenizer.ggml.model", T_STRING) => model = Some(string(&mut r)?),
+            ("tokenizer.ggml.tokens", T_ARRAY) => {
+                let inner = u32_le(&mut r)?;
+                let count = u64_le(&mut r)?;
+                tokens = Some(count);
+                if let Some(n) = fixed_size(inner) {
+                    let bytes = count
+                        .checked_mul(n as u64)
+                        .ok_or_else(|| bad("array too long"))?;
+                    r.seek_relative(i64::try_from(bytes).map_err(|_| bad("array too long"))?)?;
+                } else {
+                    for _ in 0..count {
+                        skip(&mut r, inner)?;
+                    }
+                }
+            }
+            _ => skip(&mut r, t)?,
+        }
+        if let (Some(m), Some(n)) = (&model, tokens) {
+            return Ok(Some((m.clone(), n)));
+        }
+    }
+    Ok(None)
+}
+
+/// Reader positioned at the first key/value pair and the number of pairs;
+/// `None` for GGUF v1.
+fn open_kv(path: &Path) -> io::Result<Option<(BufReader<File>, u64)>> {
     let mut r = BufReader::new(File::open(path)?);
     let mut magic = [0u8; 4];
     r.read_exact(&mut magic)?;
@@ -134,6 +174,14 @@ fn arch_value(path: &Path, suffix: &str) -> io::Result<Option<u32>> {
     if kv_count > MAX_KV {
         return Err(bad("too many metadata entries"));
     }
+    Ok(Some((r, kv_count)))
+}
+
+/// Integer `<general.architecture><suffix>` of the model in `path`.
+fn arch_value(path: &Path, suffix: &str) -> io::Result<Option<u32>> {
+    let Some((mut r, kv_count)) = open_kv(path)? else {
+        return Ok(None);
+    };
     let mut arch: Option<String> = None;
     let mut values: HashMap<String, u64> = HashMap::new();
     for _ in 0..kv_count {
@@ -208,6 +256,36 @@ mod tests {
         let (_dir, path) = write(&b);
         assert_eq!(block_count(&path).unwrap(), Some(36));
         assert_eq!(context_length(&path).unwrap(), None);
+        assert_eq!(
+            tokenizer_signature(&path).unwrap(),
+            None,
+            "no tokenizer model"
+        );
+    }
+
+    #[test]
+    fn reads_tokenizer_signature() {
+        let mut b = header(3);
+        s(&mut b, "tokenizer.ggml.scores");
+        b.extend(T_ARRAY.to_le_bytes());
+        b.extend(T_F32.to_le_bytes());
+        b.extend(2u64.to_le_bytes());
+        b.extend([0u8; 8]);
+        s(&mut b, "tokenizer.ggml.tokens");
+        b.extend(T_ARRAY.to_le_bytes());
+        b.extend(T_STRING.to_le_bytes());
+        b.extend(3u64.to_le_bytes());
+        s(&mut b, "a");
+        s(&mut b, "b");
+        s(&mut b, "cd");
+        s(&mut b, "tokenizer.ggml.model");
+        b.extend(T_STRING.to_le_bytes());
+        s(&mut b, "gpt2");
+        let (_dir, path) = write(&b);
+        assert_eq!(
+            tokenizer_signature(&path).unwrap(),
+            Some(("gpt2".to_owned(), 3))
+        );
     }
 
     #[test]

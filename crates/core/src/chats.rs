@@ -108,6 +108,12 @@ pub struct Message {
     /// How much of the context window this answer used (ADR 0041).
     #[serde(default)]
     pub context: Option<ContextUsage>,
+    /// Tokens proposed by the draft model and how many the model accepted
+    /// (speculative decoding, ADR 0044); `None` without a draft model.
+    #[serde(default)]
+    pub draft_n: Option<i64>,
+    #[serde(default)]
+    pub draft_accepted: Option<i64>,
 }
 
 /// Context window use after an answer (ADR 0041). Token counts come from the
@@ -151,7 +157,7 @@ pub fn context_breakdown(
     ((prompt_tokens - system - tools).max(0), system, tools)
 }
 
-const MESSAGE_COLUMNS: &str = "id, session_id, role, content, reasoning, model_id, variant_id, status, error, tokens, tokens_per_second, created_at, finished_at, tool_calls, context";
+const MESSAGE_COLUMNS: &str = "id, session_id, role, content, reasoning, model_id, variant_id, status, error, tokens, tokens_per_second, created_at, finished_at, tool_calls, context, draft_n, draft_accepted";
 
 fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -173,6 +179,8 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         context: r
             .get::<_, Option<String>>(14)?
             .and_then(|c| serde_json::from_str(&c).ok()),
+        draft_n: r.get(15)?,
+        draft_accepted: r.get(16)?,
     })
 }
 
@@ -366,6 +374,37 @@ impl<'a> Chats<'a> {
         Ok(())
     }
 
+    /// Saves the speculative decoding counts of an answer (ADR 0044).
+    pub fn save_draft(&self, id: i64, drafted: i64, accepted: i64) -> Result<(), DbError> {
+        self.db.conn().execute(
+            "UPDATE messages SET draft_n = ?2, draft_accepted = ?3 WHERE id = ?1",
+            params![id, drafted, accepted],
+        )?;
+        Ok(())
+    }
+
+    /// The user's notes on a conversation (ADR 0044); never sent to the model.
+    pub fn notes(&self, session_id: i64) -> Result<Option<String>, DbError> {
+        Ok(self
+            .db
+            .conn()
+            .query_row(
+                "SELECT notes FROM sessions WHERE id = ?1",
+                params![session_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Saves the notes; `false` when the session does not exist.
+    pub fn set_notes(&self, session_id: i64, notes: &str) -> Result<bool, DbError> {
+        let n = self.db.conn().execute(
+            "UPDATE sessions SET notes = ?2 WHERE id = ?1",
+            params![session_id, notes],
+        )?;
+        Ok(n > 0)
+    }
+
     pub fn save_tool_calls(&self, id: i64, calls: &serde_json::Value) -> Result<(), DbError> {
         self.db.conn().execute(
             "UPDATE messages SET tool_calls = ?2 WHERE id = ?1",
@@ -438,12 +477,26 @@ mod tests {
             tools: 200,
         };
         chats.save_context(reply.id, &usage).unwrap();
+        chats.save_draft(reply.id, 30, 21).unwrap();
+        assert!(chats.set_notes(a.id, "Sprawdzić źródła").unwrap());
+        assert!(!chats.set_notes(9999, "x").unwrap());
+        assert_eq!(
+            chats.notes(a.id).unwrap().as_deref(),
+            Some("Sprawdzić źródła")
+        );
+        assert_eq!(chats.notes(b.id).unwrap().as_deref(), Some(""));
+        assert_eq!(chats.notes(9999).unwrap(), None);
 
         let msgs = chats.messages(a.id).unwrap();
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[1].content, "Odpowiedź");
         assert_eq!(msgs[1].context, Some(usage));
         assert_eq!(msgs[0].context, None);
+        assert_eq!(
+            (msgs[1].draft_n, msgs[1].draft_accepted),
+            (Some(30), Some(21))
+        );
+        assert_eq!(msgs[0].draft_n, None);
         assert!(msgs[1].finished_at.is_some());
 
         chats.pin_session(b.id, true).unwrap();

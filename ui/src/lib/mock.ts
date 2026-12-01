@@ -5,6 +5,7 @@
 import catalog from '../../../catalog/models.json';
 import { registeredMocks } from './edition/registry';
 import { readLocal, writeLocal } from './storage';
+import { AUTO_MODEL_PARAMS } from './ipc';
 import type {
   DecisionAnswer,
   DecisionForm,
@@ -16,6 +17,7 @@ import type {
   MemoryBudget,
   ModelParams,
   ModelView,
+  ParamPreset,
   SpeedReport,
   StarterPick,
   StorageOptions,
@@ -37,7 +39,7 @@ export const mockServer: import('./ipc').ServerStatus = {
 };
 
 /** Decision models look installed in the preview, so the "Decyzje" mode can be designed. */
-const MOCK_INSTALLED = new Set(['basal-2.0-4.5b/q8_0']);
+const MOCK_INSTALLED = new Set(['basal-2.0-4.5b/q8_0', ...readLocal<string[]>('lokalsi.mock-installed', [])]);
 let mockJobId = 1000;
 
 /** A finished decision with made-up probabilities (the first answer is the most likely). */
@@ -189,6 +191,13 @@ function mockModelParams(): Record<string, ModelParams> {
   return readLocal<Record<string, ModelParams>>(MODEL_PARAMS_KEY, {});
 }
 
+const PRESETS_KEY = 'lokalsi.mock-presets';
+const NOTES_KEY = 'lokalsi.mock-notes';
+
+function mockPresets(): ParamPreset[] {
+  return readLocal<ParamPreset[]>(PRESETS_KEY, []);
+}
+
 export async function mockCall(command: string, args?: Record<string, unknown>): Promise<unknown> {
   // The edition's own commands (Pro) first.
   for (const handler of registeredMocks()) {
@@ -323,7 +332,47 @@ export async function mockCall(command: string, args?: Record<string, unknown>):
         ? [{ at: Math.floor(Date.now() / 1000), key: 'Goose', method: 'POST', path: '/v1/chat/completions', model: 'qwen3.5-4b:q4_k_m', status: 200, duration_ms: 812, stream: true }]
         : [];
     case 'get_model_params':
-      return mockModelParams()[`${String(args?.modelId)}/${String(args?.variantId)}`] ?? { temperature: null, top_p: null, top_k: null, gpu_layers: null };
+      return { ...AUTO_MODEL_PARAMS, ...mockModelParams()[`${String(args?.modelId)}/${String(args?.variantId)}`] };
+    case 'list_param_presets':
+      return mockPresets();
+    case 'create_param_preset': {
+      const all = mockPresets();
+      const name = String(args?.name ?? '').trim();
+      if (!name || all.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+        throw { code: 'preset_name', message: 'name' };
+      }
+      const preset: ParamPreset = { id: Date.now(), name, params: { ...(args?.params as ModelParams), preset_id: null } };
+      writeLocal(PRESETS_KEY, [...all, preset]);
+      return preset;
+    }
+    case 'update_param_preset':
+      writeLocal(
+        PRESETS_KEY,
+        mockPresets().map((p) => (p.id === args?.id ? { ...p, params: { ...(args?.params as ModelParams), preset_id: null } } : p)),
+      );
+      return null;
+    case 'rename_param_preset':
+      writeLocal(
+        PRESETS_KEY,
+        mockPresets().map((p) => (p.id === args?.id ? { ...p, name: String(args?.name ?? p.name).trim() } : p)),
+      );
+      return null;
+    case 'delete_param_preset':
+      writeLocal(
+        PRESETS_KEY,
+        mockPresets().filter((p) => p.id !== args?.id),
+      );
+      return null;
+    case 'get_session_notes':
+      return readLocal<Record<string, string>>(NOTES_KEY, {})[String(args?.sessionId)] ?? '';
+    case 'set_session_notes': {
+      const notes = readLocal<Record<string, string>>(NOTES_KEY, {});
+      notes[String(args?.sessionId)] = String(args?.notes ?? '');
+      writeLocal(NOTES_KEY, notes);
+      return null;
+    }
+    case 'list_draft_models':
+      return [{ model_id: 'qwen3.5-0.8b', variant_id: 'q8_0', name: 'Qwen3.5 0.8B Q8_0', memory_estimate_mb: 1100 }];
     case 'get_model_layers':
       return 36;
     case 'set_model_params': {
