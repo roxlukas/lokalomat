@@ -91,6 +91,11 @@
       {#if message.tokens_per_second && finished && settings.value.expert}
         <span class="meta">{t('chat.speed', { tps: message.tokens_per_second.toLocaleString(getLocale(), { maximumFractionDigits: 1 }), tokens: message.tokens ?? '?' })}</span>
       {/if}
+      {#if message.draft_n && finished}
+        <span class="meta" title={t('chat.draftTip', { accepted: message.draft_accepted ?? 0, drafted: message.draft_n })}>
+          {t('chat.draft', { share: Math.round(((message.draft_accepted ?? 0) / message.draft_n) * 100) })}
+        </span>
+      {/if}
     </header>
 
     {#if message.reasoning}

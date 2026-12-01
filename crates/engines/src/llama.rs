@@ -41,10 +41,62 @@ pub struct ServerConfig {
     pub ctx: u32,
     /// Flash attention and a q8_0 KV cache (ADR 0021).
     pub kv_compact: bool,
-    /// `-ngl`: layers on the GPU set in the Inspector (ADR 0036); `None` = the engine decides.
-    pub gpu_layers: Option<u32>,
+    /// Arguments set in the Inspector (ADR 0036, 0044).
+    pub extras: LaunchExtras,
     pub log_file: PathBuf,
     pub launch: Launch,
+}
+
+/// `llama-server` arguments set in the Inspector; a change reloads the model.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LaunchExtras {
+    /// `-ngl`: layers on the GPU (ADR 0036); `None` = the engine decides.
+    pub gpu_layers: Option<u32>,
+    /// `-t`: CPU threads (ADR 0044).
+    pub cpu_threads: Option<u32>,
+    /// Draft model for speculative decoding (ADR 0044).
+    pub draft: Option<DraftLaunch>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftLaunch {
+    pub path: PathBuf,
+    pub p_min: Option<f32>,
+    pub n_min: Option<u32>,
+    pub n_max: Option<u32>,
+}
+
+impl LaunchExtras {
+    /// Arguments appended to the catalog's launch line.
+    pub fn args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(n) = self.gpu_layers {
+            args.extend(["-ngl".to_owned(), n.to_string()]);
+        }
+        if let Some(n) = self.cpu_threads {
+            args.extend(["-t".to_owned(), n.to_string()]);
+        }
+        if let Some(d) = &self.draft {
+            // `-md` alone turns drafting on only when the draft's GGUF names a
+            // type, so the plain draft type is always given.
+            args.extend([
+                "-md".to_owned(),
+                d.path.to_string_lossy().into_owned(),
+                "--spec-type".to_owned(),
+                "draft-simple".to_owned(),
+            ]);
+            if let Some(p) = d.p_min {
+                args.extend(["--spec-draft-p-min".to_owned(), p.to_string()]);
+            }
+            if let Some(n) = d.n_min {
+                args.extend(["--spec-draft-n-min".to_owned(), n.to_string()]);
+            }
+            if let Some(n) = d.n_max {
+                args.extend(["--spec-draft-n-max".to_owned(), n.to_string()]);
+            }
+        }
+        args
+    }
 }
 
 /// `llama-server` arguments for the compact KV cache: q8_0 keys and values
@@ -142,9 +194,7 @@ fn launch_args(config: &ServerConfig, port: u16, token: &str) -> Vec<String> {
     if config.kv_compact {
         args.extend(KV_COMPACT_ARGS.iter().map(|a| (*a).to_owned()));
     }
-    if let Some(n) = config.gpu_layers {
-        args.extend(["-ngl".to_owned(), n.to_string()]);
-    }
+    args.extend(config.extras.args());
     args
 }
 
@@ -190,7 +240,7 @@ pub async fn start(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    tracing::info!(binary = %config.binary.display(), model = %config.model_path.display(), port, ctx = config.ctx, kv_compact = config.kv_compact, gpu_layers = ?config.gpu_layers, "starting llama-server");
+    tracing::info!(binary = %config.binary.display(), model = %config.model_path.display(), port, ctx = config.ctx, kv_compact = config.kv_compact, extras = ?config.extras, "starting llama-server");
     tracing::debug!(args = ?lokalsi_core::redact::redact(&args.join(" ")), "llama-server arguments");
     let mut child = cmd.spawn()?;
     let pid = child.id();
@@ -340,15 +390,51 @@ pub struct ChatParams {
     pub top_k: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_p: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat_penalty: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub presence_penalty: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop: Option<Vec<String>>,
+    /// Tokens the model may spend thinking (`reasoning_budget_tokens`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_budget_tokens: Option<u32>,
+    /// `{"type": "json_schema", "json_schema": {"schema": …}}` (structured output).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_format: Option<serde_json::Value>,
 }
 
 impl ChatParams {
-    /// Fills the fields this request leaves open with the model's defaults
-    /// from the Inspector (ADR 0036); values set by the caller win.
+    /// Fills the sampling fields this request leaves open with the model's
+    /// defaults from the Inspector (ADR 0036, 0044); values set by the caller win.
     pub fn with_model_defaults(mut self, d: &lokalsi_core::model_params::ModelParams) -> Self {
         self.temperature = self.temperature.or(d.temperature);
         self.top_p = self.top_p.or(d.top_p);
         self.top_k = self.top_k.or(d.top_k);
+        self.min_p = self.min_p.or(d.min_p);
+        self.repeat_penalty = self.repeat_penalty.or(d.repeat_penalty);
+        self.presence_penalty = self.presence_penalty.or(d.presence_penalty);
+        self.max_tokens = self.max_tokens.or(d.max_tokens);
+        self
+    }
+
+    /// Fills the conversation fields of the desktop chat (ADR 0044): stop
+    /// strings, reasoning budget and structured output.
+    pub fn with_chat_defaults(mut self, d: &lokalsi_core::model_params::ModelParams) -> Self {
+        if self.stop.is_none() && !d.stop.is_empty() {
+            self.stop = Some(d.stop.clone());
+        }
+        self.reasoning_budget_tokens = self.reasoning_budget_tokens.or(d.reasoning_budget);
+        if self.response_format.is_none()
+            && let Some(schema) = &d.json_schema
+        {
+            self.response_format = Some(serde_json::json!({
+                "type": "json_schema",
+                "json_schema": { "name": "answer", "schema": schema },
+            }));
+        }
         self
     }
 }
@@ -367,6 +453,9 @@ pub struct ChatOutcome {
     /// Why the engine stopped: `stop` (model ended), `length` (token limit or
     /// full context window), `tool_calls`.
     pub finish_reason: Option<String>,
+    /// Tokens proposed by the draft model and accepted (ADR 0044).
+    pub draft_n: Option<i64>,
+    pub draft_accepted: Option<i64>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -456,6 +545,8 @@ pub struct Delta {
     /// `(index, id, name fragment, arguments fragment)` – streamed in pieces.
     pub tool_calls: Vec<(usize, Option<String>, String, String)>,
     pub finish_reason: Option<String>,
+    pub draft_n: Option<i64>,
+    pub draft_accepted: Option<i64>,
 }
 
 /// Parses one `data:` payload of `/v1/chat/completions` with `stream: true`.
@@ -489,6 +580,8 @@ pub fn parse_event(data: &str) -> Option<Delta> {
                 .map(|n| n + v["timings"]["cache_n"].as_i64().unwrap_or(0))
         }),
         finish_reason: choice["finish_reason"].as_str().map(str::to_owned),
+        draft_n: v["timings"]["draft_n"].as_i64(),
+        draft_accepted: v["timings"]["draft_n_accepted"].as_i64(),
         tool_calls: delta["tool_calls"]
             .as_array()
             .map(|calls| {
@@ -677,6 +770,10 @@ pub async fn stream_chat_at(
             if delta.finish_reason.is_some() {
                 out.finish_reason = delta.finish_reason;
             }
+            if delta.draft_n.is_some() {
+                out.draft_n = delta.draft_n;
+                out.draft_accepted = delta.draft_accepted;
+            }
         }
     }
 }
@@ -691,7 +788,12 @@ mod tests {
             temperature: Some(0.2),
             top_p: Some(0.9),
             top_k: Some(40),
-            gpu_layers: None,
+            min_p: Some(0.1),
+            max_tokens: Some(500),
+            stop: vec!["###".into()],
+            reasoning_budget: Some(256),
+            json_schema: Some(serde_json::json!({ "type": "object" })),
+            ..Default::default()
         };
         let caller = ChatParams {
             temperature: Some(1.0),
@@ -701,7 +803,19 @@ mod tests {
         assert_eq!(p.temperature, Some(1.0), "the caller's value wins");
         assert_eq!(p.top_p, Some(0.9));
         assert_eq!(p.top_k, Some(40));
-        let auto = ChatParams::default().with_model_defaults(&Default::default());
+        assert_eq!((p.min_p, p.max_tokens), (Some(0.1), Some(500)));
+        assert_eq!(p.stop, None, "conversation values only in the chat");
+        assert_eq!(p.response_format, None);
+        let chat = p.with_chat_defaults(&defaults);
+        assert_eq!(chat.stop, Some(vec!["###".to_owned()]));
+        assert_eq!(chat.reasoning_budget_tokens, Some(256));
+        assert_eq!(
+            chat.response_format.unwrap()["json_schema"]["schema"],
+            serde_json::json!({ "type": "object" })
+        );
+        let auto = ChatParams::default()
+            .with_model_defaults(&Default::default())
+            .with_chat_defaults(&Default::default());
         assert_eq!(
             serde_json::to_value(&auto).unwrap(),
             serde_json::json!({}),
@@ -720,6 +834,9 @@ mod tests {
         assert_eq!(t.tokens_per_second, Some(55.5));
         assert_eq!(t.finish_reason.as_deref(), Some("stop"));
         assert!(parse_event(" [DONE]").unwrap().done);
+        let s = parse_event(r#"{"choices":[],"timings":{"draft_n":30,"draft_n_accepted":21}}"#)
+            .unwrap();
+        assert_eq!((s.draft_n, s.draft_accepted), (Some(30), Some(21)));
         assert!(parse_event("not json").is_none());
         let u =
             parse_event(r#"{"choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":30}}"#)
@@ -793,7 +910,7 @@ mod tests {
             model_path: PathBuf::from("/m/x.gguf"),
             ctx: 8192,
             kv_compact: false,
-            gpu_layers: None,
+            extras: LaunchExtras::default(),
             log_file: PathBuf::from("log"),
             launch: crate::manifest::EngineManifest::llama_cpp().launch,
         };
@@ -806,9 +923,35 @@ mod tests {
         config.kv_compact = true;
         let compact = launch_args(&config, 1, "t");
         assert_eq!(compact[plain.len()..], KV_COMPACT_ARGS.map(String::from));
-        config.gpu_layers = Some(0);
+        config.extras.gpu_layers = Some(0);
         let cpu = launch_args(&config, 1, "t");
         assert_eq!(cpu[compact.len()..], ["-ngl", "0"]);
+        config.extras = LaunchExtras {
+            gpu_layers: None,
+            cpu_threads: Some(6),
+            draft: Some(DraftLaunch {
+                path: PathBuf::from("/m/small.gguf"),
+                p_min: Some(0.75),
+                n_min: None,
+                n_max: Some(16),
+            }),
+        };
+        let spec = launch_args(&config, 1, "t");
+        assert_eq!(
+            spec[compact.len()..],
+            [
+                "-t",
+                "6",
+                "-md",
+                "/m/small.gguf",
+                "--spec-type",
+                "draft-simple",
+                "--spec-draft-p-min",
+                "0.75",
+                "--spec-draft-n-max",
+                "16"
+            ]
+        );
     }
 
     #[test]
