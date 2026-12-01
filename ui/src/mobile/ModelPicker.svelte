@@ -2,6 +2,7 @@
   import { t } from '../lib/i18n/index.svelte';
   import { readLocal, writeLocal } from '../lib/storage';
   import { api, type Mode, type ModelOption } from './api';
+  import { phone } from './phone.svelte';
 
   /**
    * Which installed model of the computer runs this mode. The choice is kept
@@ -14,6 +15,8 @@
 
   $effect(() => {
     const m = mode;
+    // Load again once the computer answers: a list asked for before the link was up came back empty.
+    void phone.link;
     value = readLocal<string>(key(), '');
     api
       .models(m)

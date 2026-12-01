@@ -105,6 +105,59 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
+/// What a streamed answer reports to the phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatChunk {
+    /// The model reasons before it answers.
+    Thinking,
+    Text(String),
+}
+
+/// How long a streamed answer may stay silent between two pieces.
+const STREAM_IDLE: Duration = Duration::from_secs(5 * 60);
+
+/// Closes the connection when the call ends or is dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn first_answer(resp: ChatResponse) -> Result<String, ClientError> {
+    resp.choices
+        .into_iter()
+        .next()
+        .map(|c| c.message.content)
+        .ok_or_else(|| ClientError::Decode("no choices".into()))
+}
+
+/// The whole (small) body of an error or of an answer in one piece.
+async fn collect_limited(
+    body: hyper::body::Incoming,
+    timeout: Duration,
+) -> Result<Vec<u8>, ClientError> {
+    let collected = tokio::time::timeout(timeout, body.collect())
+        .await
+        .map_err(|_| ClientError::Timeout)?
+        .map_err(|e| ClientError::Http(e.to_string()))?;
+    Ok(collected.to_bytes().to_vec())
+}
+
+/// The error of a failed request: its JSON body names the code.
+fn api_error(status: u16, body: &[u8]) -> ClientError {
+    let err: Option<ErrorBody> = serde_json::from_slice(body).ok();
+    ClientError::Api {
+        status,
+        code: err
+            .as_ref()
+            .map(|e| e.error.clone())
+            .unwrap_or_else(|| "error".into()),
+        detail: err.map(|e| e.detail).unwrap_or_default(),
+    }
+}
+
 /// Percent-encodes a query value (model ids are plain, but stay safe).
 fn query_value(s: &str) -> String {
     s.bytes()
@@ -176,14 +229,17 @@ impl Connection {
         .map_err(|_| ClientError::Timeout)?
     }
 
-    async fn send_inner(
+    /// A pinned TLS connection with an HTTP/1.1 sender. Abort the returned task
+    /// to close the connection at once (the computer then stops what it does).
+    async fn open(
         &self,
-        method: &str,
-        path: &str,
-        content_type: Option<&str>,
-        headers: &[(&str, &str)],
-        body: Vec<u8>,
-    ) -> Result<Reply, ClientError> {
+    ) -> Result<
+        (
+            hyper::client::conn::http1::SendRequest<Full<Bytes>>,
+            tokio::task::JoinHandle<()>,
+        ),
+        ClientError,
+    > {
         let tcp = tokio::time::timeout(
             CONNECT_TIMEOUT,
             TcpStream::connect((self.host.as_str(), self.port)),
@@ -202,12 +258,23 @@ impl Connection {
             .connect(name, tcp)
             .await
             .map_err(|e| ClientError::Tls(e.to_string()))?;
-        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+        let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
             .await
             .map_err(|e| ClientError::Http(e.to_string()))?;
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let _ = conn.await;
         });
+        Ok((sender, task))
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        content_type: Option<&str>,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Result<hyper::Request<Full<Bytes>>, ClientError> {
         let mut req = hyper::Request::builder()
             .method(method)
             .uri(path)
@@ -221,9 +288,20 @@ impl Connection {
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
-        let req = req
-            .body(Full::new(Bytes::from(body)))
-            .map_err(|e| ClientError::Http(e.to_string()))?;
+        req.body(Full::new(Bytes::from(body)))
+            .map_err(|e| ClientError::Http(e.to_string()))
+    }
+
+    async fn send_inner(
+        &self,
+        method: &str,
+        path: &str,
+        content_type: Option<&str>,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Result<Reply, ClientError> {
+        let (mut sender, _conn) = self.open().await?;
+        let req = self.request(method, path, content_type, headers, body)?;
         let resp = sender
             .send_request(req)
             .await
@@ -249,15 +327,7 @@ impl Connection {
             .to_bytes()
             .to_vec();
         if !(200..300).contains(&status) {
-            let err: Option<ErrorBody> = serde_json::from_slice(&body).ok();
-            return Err(ClientError::Api {
-                status,
-                code: err
-                    .as_ref()
-                    .map(|e| e.error.clone())
-                    .unwrap_or_else(|| "error".into()),
-                detail: err.map(|e| e.detail).unwrap_or_default(),
-            });
+            return Err(api_error(status, &body));
         }
         Ok(Reply {
             status,
@@ -319,15 +389,92 @@ impl Connection {
                 Some(&ChatRequest {
                     messages,
                     model: model.map(str::to_owned),
+                    stream: false,
                 }),
                 JOB_TIMEOUT,
             )
             .await?;
-        resp.choices
-            .into_iter()
-            .next()
-            .map(|c| c.message.content)
-            .ok_or_else(|| ClientError::Decode("no choices".into()))
+        first_answer(resp)
+    }
+
+    /// [`Connection::chat`] that gives the answer to `on_chunk` piece by piece
+    /// while the computer writes it (ADR 0046). A computer that cannot stream
+    /// answers in one piece, so this works with every version. Dropping the
+    /// future closes the connection, which stops the model on the computer.
+    pub async fn chat_stream(
+        &self,
+        messages: Vec<Turn>,
+        model: Option<&str>,
+        on_chunk: &mut (dyn FnMut(ChatChunk) + Send),
+    ) -> Result<(), ClientError> {
+        let body = serde_json::to_vec(&ChatRequest {
+            messages,
+            model: model.map(str::to_owned),
+            stream: true,
+        })
+        .map_err(|e| ClientError::Decode(e.to_string()))?;
+        let (mut sender, conn) = self.open().await?;
+        // The connection ends with this call, also when it is dropped half-way.
+        let _close = AbortOnDrop(conn);
+        let req = self.request(
+            "POST",
+            "/v1/chat/completions",
+            Some("application/json"),
+            &[("accept", crate::sse::CONTENT_TYPE)],
+            body,
+        )?;
+        // The first piece waits for the model (installing, loading): as long as a job.
+        let resp = tokio::time::timeout(JOB_TIMEOUT, sender.send_request(req))
+            .await
+            .map_err(|_| ClientError::Timeout)?
+            .map_err(|e| ClientError::Http(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let streamed = resp
+            .headers()
+            .get(hyper::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with(crate::sse::CONTENT_TYPE));
+        let mut body = resp.into_body();
+        if !(200..300).contains(&status) || !streamed {
+            let bytes = collect_limited(body, JOB_TIMEOUT).await?;
+            if !(200..300).contains(&status) {
+                return Err(api_error(status, &bytes));
+            }
+            // An older computer: the whole answer in one JSON body.
+            let resp: ChatResponse =
+                serde_json::from_slice(&bytes).map_err(|e| ClientError::Decode(e.to_string()))?;
+            on_chunk(ChatChunk::Text(first_answer(resp)?));
+            return Ok(());
+        }
+        let mut parser = crate::sse::SseParser::default();
+        loop {
+            let frame = tokio::time::timeout(STREAM_IDLE, body.frame())
+                .await
+                .map_err(|_| ClientError::Timeout)?;
+            let Some(frame) = frame else {
+                // The computer closed the connection before `[DONE]`.
+                return Err(ClientError::Http("the answer was cut off".into()));
+            };
+            let frame = frame.map_err(|e| ClientError::Http(e.to_string()))?;
+            let Some(data) = frame.data_ref() else {
+                continue;
+            };
+            for item in parser.push(data) {
+                match item {
+                    crate::sse::SseItem::Text(text) => on_chunk(ChatChunk::Text(text)),
+                    crate::sse::SseItem::Thinking => on_chunk(ChatChunk::Thinking),
+                    crate::sse::SseItem::Model(_) => {}
+                    crate::sse::SseItem::Done => return Ok(()),
+                    crate::sse::SseItem::Error { code, detail } => {
+                        return Err(ClientError::Api {
+                            status: 200,
+                            code,
+                            detail,
+                        });
+                    }
+                }
+            }
+        }
     }
 
     /// `ext`: the recording's file extension (`m4a`, `webm`, `wav`).

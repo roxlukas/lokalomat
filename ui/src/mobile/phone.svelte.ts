@@ -37,6 +37,10 @@ class Phone {
       /* storage can be blocked: the mark then follows the computer each time */
     }
   }
+  /** The computer is the free edition: speech, images, songs and the gallery are not there. */
+  free = $state(false);
+  /** Goes up each time the computer answers after it did not (or was not asked yet): lists fetched while offline load again. */
+  link = $state(0);
   /** Settings to put into a screen; the screen clears it once taken. */
   reuse = $state<Reuse | null>(null);
 

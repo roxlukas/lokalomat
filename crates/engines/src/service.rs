@@ -169,8 +169,9 @@ fn window(budget: u64, base_mb: u64, kv_per_1k: u64, max: u32) -> u32 {
 const CTX_HEADROOM: u32 = 6144;
 
 /// Room for a one-shot answer when the caller sets no limit: thinking models
-/// spend thousands of tokens before they answer.
-pub const DEFAULT_ANSWER_TOKENS: u32 = 4096;
+/// spend thousands of tokens before they answer (4096 was not enough for a
+/// 1.7B model that thinks aloud: the phone got no answer at all).
+pub const DEFAULT_ANSWER_TOKENS: u32 = 16_384;
 
 /// `max_tokens` of a one-shot completion without its own limit (pipelines,
 /// phone): [`DEFAULT_ANSWER_TOKENS`] plus about as much as the prompt (≈3
@@ -1700,6 +1701,21 @@ impl EngineService {
         cancel: &CancellationToken,
         on_status: &mut (dyn FnMut(MessageStatus) + Send),
     ) -> Result<llama::ChatOutcome, (&'static str, String)> {
+        self.complete_with(model, messages, params, cancel, on_status, &mut |_, _| {})
+            .await
+    }
+
+    /// [`Self::complete`] that also hands every fragment `(content, reasoning)`
+    /// to `on_delta` as it arrives (the phone's streamed chat, ADR 0046).
+    pub async fn complete_with(
+        self: &Arc<Self>,
+        model: &LoadRequest,
+        messages: &[ChatMessage],
+        params: &ChatParams,
+        cancel: &CancellationToken,
+        on_status: &mut (dyn FnMut(MessageStatus) + Send),
+        on_delta: &mut (dyn FnMut(&str, &str) + Send),
+    ) -> Result<llama::ChatOutcome, (&'static str, String)> {
         let interrupted = || (error_codes::INTERRUPTED, "cancelled".to_owned());
         let (_guard, endpoint) = self.ready(model, cancel, on_status).await?;
         let mut params = self.with_model_defaults(model, params.clone());
@@ -1720,7 +1736,7 @@ impl EngineService {
             &[],
             params,
             cancel,
-            &mut |_, _| {},
+            on_delta,
         )
         .await
         .map_err(|failed| {
@@ -2081,10 +2097,7 @@ mod tests {
         );
         // A long text to translate: room for an answer as long as the text.
         let long = [llama::ChatMessage::text("user", "x".repeat(30_000))];
-        assert_eq!(
-            default_answer_tokens(&long, 32_768),
-            DEFAULT_ANSWER_TOKENS + 10_000
-        );
+        assert_eq!(default_answer_tokens(&long, 32_768), 22_768);
         // Never more than what is left of the window.
         assert_eq!(default_answer_tokens(&long, 12_000), 2_000);
         assert_eq!(default_answer_tokens(&long, 8_192), 256);

@@ -59,7 +59,7 @@ is M5c. Library versions were checked on crates.io/npm on 2026-11-12.
 - Every request with an `Origin` header is refused (browsers, DNS rebinding);
   every `/v1/*` request needs a device key.
 - Routes (OpenAI shapes where they exist, so M5c can extend them):
-  `POST /pair`, `GET /v1/info`, `POST /v1/chat/completions` (non-streaming),
+  `POST /pair`, `GET /v1/info`, `POST /v1/chat/completions` (non-streaming; streaming since ADR 0046),
   `POST /v1/audio/transcriptions` (raw body, ≤ 200 MB), `POST /v1/audio/speech`
   (WAV), `POST /v1/images/generations` (`b64_json`), `GET /v1/voices`,
   `GET /v1/gallery`, `GET /v1/gallery/{job}/files/{n}` (only files under `outputs`).

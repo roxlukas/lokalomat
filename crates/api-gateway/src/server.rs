@@ -92,6 +92,24 @@ pub trait Backend: Send + Sync + 'static {
         messages: Vec<Turn>,
         model: Option<String>,
     ) -> BoxFut<'_, Result<(String, String), ApiError>>;
+    /// [`Backend::chat`] that hands the answer to `sink` piece by piece (ADR 0046).
+    /// `sink` returns `false` once nobody listens any more: stop generating then.
+    /// Dropping the returned future also stops it. Returns the model name. The
+    /// default sends the whole answer as one piece, so a backend that cannot
+    /// stream still works.
+    fn chat_stream(
+        &self,
+        messages: Vec<Turn>,
+        model: Option<String>,
+        mut sink: TextSink,
+    ) -> BoxFut<'_, Result<String, ApiError>> {
+        Box::pin(async move {
+            let (answer, name) = self.chat(messages, model).await?;
+            sink(ChatPiece::Text(answer));
+            Ok(name)
+        })
+    }
+
     /// Creates a decision job for `device` and starts it in the background; the
     /// job keeps running when the phone disconnects.
     fn start_decision(&self, device: &str, req: DecisionJobRequest) -> Result<JobView, ApiError>;
@@ -763,13 +781,47 @@ async fn info(State(s): State<Arc<Shared>>) -> Json<Info> {
         },
         expert: s.backend.expert(),
         pro: s.backend.pro(),
+        // The Pro edition always mounts its routes through an extension.
+        free: s.extension.is_none(),
     })
 }
 
-async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Json<ChatResponse>, ApiError> {
+/// Receives the pieces of a streamed answer ([`Backend::chat_stream`]); `false`
+/// means nobody listens any more.
+pub type TextSink = Box<dyn FnMut(ChatPiece) -> bool + Send>;
+
+/// What a streamed answer reports on the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatPiece {
+    /// The model reasons before it answers (said once).
+    Thinking,
+    Text(String),
+}
+
+/// What the task that writes a streamed answer reports.
+enum ChatEvent {
+    Piece(ChatPiece),
+    /// The end: the model name, or why the answer failed.
+    End(Result<String, ApiError>),
+}
+
+/// Stops the task of a streamed answer when its response is dropped (the phone
+/// pressed stop or lost the connection), and with it the model.
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Response, ApiError> {
     let req: ChatRequest = json_body(&body)?;
     if req.messages.is_empty() || req.messages.len() > 200 {
         return Err(ApiError::new(400, "bad_request", "messages"));
+    }
+    if req.stream {
+        return chat_stream(&s, req).await;
     }
     let (answer, model) = s.backend.chat(req.messages, req.model).await?;
     Ok(Json(ChatResponse {
@@ -783,7 +835,61 @@ async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Json<ChatResp
             },
             finish_reason: "stop".into(),
         }],
-    }))
+    })
+    .into_response())
+}
+
+/// The answer as server-sent events (ADR 0046). A failure before the first
+/// piece is an ordinary HTTP error; a later one ends the stream with an error event.
+async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiError> {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChatEvent>();
+    let sink_tx = tx.clone();
+    let sink: TextSink = Box::new(move |piece| sink_tx.send(ChatEvent::Piece(piece)).is_ok());
+    let backend = Arc::clone(&s.backend);
+    let task = tokio::spawn(async move {
+        let result = backend.chat_stream(req.messages, req.model, sink).await;
+        let _ = tx.send(ChatEvent::End(result));
+    });
+    // Dropped with this future (the phone left while the model loads) or with
+    // the response body (the phone left during the answer): the model stops.
+    let guard = AbortOnDrop(task.abort_handle());
+    let first = match rx.recv().await {
+        Some(ChatEvent::End(Err(e))) => return Err(e),
+        Some(event) => event,
+        None => return Err(ApiError::new(500, "error", "the answer task ended")),
+    };
+    let stream = futures_util::stream::unfold(
+        (rx, guard, Some(first), false),
+        |(mut rx, guard, pending, done)| async move {
+            if done {
+                return None;
+            }
+            let event = match pending {
+                Some(event) => Some(event),
+                None => rx.recv().await,
+            };
+            let (chunk, done) = match event {
+                Some(ChatEvent::Piece(ChatPiece::Text(text))) => {
+                    (crate::sse::text_event(&text), false)
+                }
+                Some(ChatEvent::Piece(ChatPiece::Thinking)) => {
+                    (crate::sse::thinking_event(), false)
+                }
+                Some(ChatEvent::End(Ok(model))) => (crate::sse::finish_event(&model), true),
+                Some(ChatEvent::End(Err(e))) => (crate::sse::error_event(&e.code, &e.detail), true),
+                None => (crate::sse::error_event("error", ""), true),
+            };
+            Some((
+                Ok::<_, std::convert::Infallible>(Bytes::from(chunk)),
+                (rx, guard, None, done),
+            ))
+        },
+    );
+    Ok((
+        [(header::CONTENT_TYPE, crate::sse::CONTENT_TYPE)],
+        Body::from_stream(stream),
+    )
+        .into_response())
 }
 
 pub async fn file_response(path: PathBuf, content_type: &str) -> Result<Response, ApiError> {

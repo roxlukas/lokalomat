@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Lokalomat",
-  "version": "0.2.9",
-  "identifier": "pl.lokalsi.mobile",
+  "version": "0.2.10",
+  "identifier": "pl.aitransformation.lokalomat",
   "build": {
     "beforeDevCommand": "npm run dev -w @lokalsi/ui",
     "devUrl": "http://localhost:5173",

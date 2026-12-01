@@ -18,7 +18,8 @@
   import { renderMarkdown } from '../lib/markdown';
   import { clock, encodeWav, toMono } from '../lib/media';
   import { readLocal, writeLocal } from '../lib/storage';
-  import { api, describe, isOffline, toBase64, type Computers, type MobileStatus, type Transcription } from './api';
+  import { chatCancel, chatStream } from './chat';
+  import { api, describe, isOffline, toBase64, type Computers, type MobileStatus, type Transcription, type Turn } from './api';
   import { chats } from './chats.svelte';
   import MobileChatBar from './MobileChatBar.svelte';
   import MobileDecision from './MobileDecision.svelte';
@@ -35,6 +36,7 @@
   import PairScreen from './PairScreen.svelte';
   import ReportAnswer from './ReportAnswer.svelte';
   import { source } from './source.svelte';
+  import Spinner from './Spinner.svelte';
 
   const TABS = ['chat', 'record', 'voice', 'image', 'music', 'decision', 'gallery'] as const;
   type Tab = (typeof TABS)[number];
@@ -54,6 +56,10 @@
 
   // chat (the list of chats is kept on the phone: chats.svelte.ts)
   let input = $state('');
+  /** The computer is writing an answer (the stop button shows). */
+  let answering = $state(false);
+  /** The model reasons before it answers (says so until the first piece). */
+  let thinking = $state(false);
   // record
   let recorder: MediaRecorder | null = null;
   let recording = $state(false);
@@ -108,8 +114,10 @@
       modes = info.modes;
       phone.expert = info.expert === true;
       phone.pro = info.pro === true;
-      if (!visible(tab)) tab = 'chat';
+      phone.free = info.free === true;
+      if (!visible(tab) || locked(tab)) tab = 'chat';
       if (online === false) error = '';
+      if (online !== true) phone.link++;
       online = true;
     } catch (e) {
       if (isOffline(e)) online = false;
@@ -221,18 +229,44 @@
 
   async function send() {
     const text = input.trim();
-    if (!text) return;
+    if (!text || busy) return;
     input = '';
     chats.messages = [...chats.messages, { role: 'user', content: text }];
     chats.save();
     const id = chats.currentId;
+    answering = true;
+    thinking = false;
+    const asked: Turn[] = [...chats.messages];
+    // The answer's bubble is empty until the first piece arrives.
+    chats.messages = [...asked, { role: 'assistant', content: '' }];
+    const answer = asked.length;
     await run(async () => {
-      const answer = await api.chat(chats.messages, chatModel || null);
-      // The user may have opened another chat meanwhile: the reply belongs to this one.
-      if (chats.currentId !== id) return;
-      chats.messages = [...chats.messages, { role: 'assistant', content: answer }];
-      chats.save();
+      try {
+        await chatStream(
+          asked,
+          chatModel || null,
+          (piece) => {
+            // The user may have opened another chat meanwhile: the pieces belong to this one.
+            if (chats.currentId !== id) return;
+            const bubble = chats.messages[answer];
+            if (bubble) bubble.content += piece;
+          },
+          () => (thinking = true),
+        );
+      } finally {
+        if (chats.currentId === id) {
+          // An answer that never started leaves an empty bubble: drop it.
+          if (!chats.messages[answer]?.content) chats.messages = chats.messages.slice(0, answer);
+          chats.save();
+        }
+        answering = false;
+        thinking = false;
+      }
     });
+  }
+
+  function stopChat() {
+    void chatCancel().catch(() => undefined);
   }
 
   async function toggleRecording() {
@@ -309,6 +343,13 @@
   function available(tab: Tab): boolean {
     const need = { chat: 'chat', record: 'stt', voice: 'tts', image: 'image', music: 'music', decision: 'decision', gallery: '' }[tab];
     return !need || modes.includes(need);
+  }
+
+  /** Tabs the free edition of the computer does not have: shown, but greyed out. */
+  const PRO_TABS: Tab[] = ['record', 'voice', 'image', 'music', 'gallery'];
+
+  function locked(tab: Tab): boolean {
+    return phone.free && PRO_TABS.includes(tab);
   }
 
   function visible(tab: Tab): boolean {
@@ -398,19 +439,30 @@
         <MobileChatBar {busy}><ModelPicker mode="chat" bind:value={chatModel} /></MobileChatBar>
         <div class="stream" aria-live="polite">
           {#each chats.messages as m, i (i)}
-            <div class="msg {m.role}">
-              <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by renderMarkdown (DOMPurify) -->
-              {#if m.role === 'assistant'}{@html renderMarkdown(m.content)}{:else}{m.content}{/if}
-            </div>
-            {#if m.role === 'assistant'}<ReportAnswer answer={m.content} where={status.computer_name ?? 'computer'} />{/if}
+            <!-- an empty reply is shown as the status line below, not as an empty bubble -->
+            {#if m.role !== 'assistant' || m.content}
+              <div class="msg {m.role}">
+                <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by renderMarkdown (DOMPurify) -->
+                {#if m.role === 'assistant'}{@html renderMarkdown(m.content)}{:else}{m.content}{/if}
+              </div>
+              {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<ReportAnswer answer={m.content} where={status.computer_name ?? 'computer'} />{/if}
+            {/if}
           {/each}
-          {#if busy}<p class="muted small">{t('mobile.working')}</p>{/if}
+          {#if answering && !chats.messages[chats.messages.length - 1]?.content}
+            <p class="muted small status" role="status"><Spinner />{thinking ? t('mobile.thinking') : t('mobile.working')}</p>
+          {/if}
         </div>
         <form class="bar" onsubmit={(e) => (e.preventDefault(), void send())}>
           <textarea rows="4" bind:value={input} placeholder={t('mobile.chat.placeholder')} aria-label={t('mobile.chat.placeholder')}></textarea>
-          <button type="submit" class="btn btn-primary" disabled={busy || !input.trim()} aria-label={t('mobile.send')}>
-            <PaperPlaneRight size={18} aria-hidden="true" />
-          </button>
+          {#if answering}
+            <button type="button" class="btn" onclick={stopChat} aria-label={t('mobile.chat.stop')} title={t('mobile.chat.stop')}>
+              <Stop size={18} aria-hidden="true" />
+            </button>
+          {:else}
+            <button type="submit" class="btn btn-primary" disabled={busy || !input.trim()} aria-label={t('mobile.send')}>
+              <PaperPlaneRight size={18} aria-hidden="true" />
+            </button>
+          {/if}
         </form>
       {:else if tab === 'record'}
         <div class="panel">
@@ -462,7 +514,15 @@
       <nav aria-label={t('mobile.modes')}>
         {#each tabs as id (id)}
           {@const Icon = ICONS[id]}
-          <button type="button" class:active={tab === id} aria-current={tab === id ? 'page' : undefined} onclick={() => choose(id)}>
+          <button
+            type="button"
+            class:active={tab === id}
+            class:locked={locked(id)}
+            disabled={locked(id)}
+            title={locked(id) ? t('mobile.proOnly') : undefined}
+            aria-current={tab === id ? 'page' : undefined}
+            onclick={() => choose(id)}
+          >
             <Icon size={20} weight={tab === id ? 'fill' : 'regular'} aria-hidden="true" />
             <span>{t(`mobile.tabs.${id}`)}</span>
           </button>
@@ -476,6 +536,13 @@
   .center {
     padding: var(--space-10);
     text-align: center;
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
   }
 
   .muted {
@@ -695,5 +762,9 @@
 
   nav button.active {
     color: var(--accent);
+  }
+
+  nav button.locked {
+    opacity: 0.4;
   }
 </style>
