@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the cancel command without any pre-configured scope."
         },
         {
+          "description": "Enables the check_permissions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-check-permissions",
+          "markdownDescription": "Enables the check_permissions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the check_permissions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-check-permissions",
+          "markdownDescription": "Denies the check_permissions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the generate command without any pre-configured scope.",
           "type": "string",
           "const": "allow-generate",
@@ -329,6 +341,18 @@
           "type": "string",
           "const": "deny-load",
           "markdownDescription": "Denies the load command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the request_permissions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-request-permissions",
+          "markdownDescription": "Enables the request_permissions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the request_permissions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-request-permissions",
+          "markdownDescription": "Denies the request_permissions command without any pre-configured scope."
         },
         {
           "description": "Enables the status command without any pre-configured scope.",
@@ -355,10 +379,10 @@
           "markdownDescription": "Denies the unload command without any pre-configured scope."
         },
         {
-          "description": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`",
+          "description": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`"
+          "markdownDescription": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`"
         }
       ]
     }

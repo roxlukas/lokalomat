@@ -1,26 +1,31 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import CaretDown from 'phosphor-svelte/lib/CaretDownIcon';
+  import ChartBar from 'phosphor-svelte/lib/ChartBarIcon';
   import Check from 'phosphor-svelte/lib/CheckIcon';
   import Cpu from 'phosphor-svelte/lib/CpuIcon';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
-  import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRightIcon';
-  import Stop from 'phosphor-svelte/lib/StopIcon';
   import Trash from 'phosphor-svelte/lib/TrashIcon';
   import { getLocale, t } from '../lib/i18n/index.svelte';
   import { renderMarkdown } from '../lib/markdown';
   import { readLocal, writeLocal } from '../lib/storage';
   import { describe } from './api';
   import { chats } from './chats.svelte';
+  import AnswerActions from './AnswerActions.svelte';
+  import ChatComposer from './ChatComposer.svelte';
+  import { follow } from './follow';
   import MobileChatBar from './MobileChatBar.svelte';
   import { source } from './source.svelte';
-  import ReportAnswer from './ReportAnswer.svelte';
   import Spinner from './Spinner.svelte';
+  import StatsPanel from './StatsPanel.svelte';
+  import { viewStats, type StatsView } from './stats';
   import { ThinkFilter } from './think';
   import { gigabytes, local, percent, type PhoneModel, type PhoneModels, type Progress } from './local';
-  import { engineKey, readPhoneParams, rememberFacts } from './localParams';
+  import { engineKey, readFacts, readPhoneParams, rememberFacts } from './localParams';
 
   /** Chat with a model that runs on the phone itself (ADR 0038): no computer, no network. */
   const CHOSEN_KEY = 'lokalsi.mobile.local.model';
+  const STATS_KEY = 'lokalsi.mobile.local.stats';
 
   let info = $state<PhoneModels | null>(null);
   let chosen = $state(readLocal<string>(CHOSEN_KEY, ''));
@@ -34,11 +39,32 @@
   let progress = $state<Record<string, Progress>>({});
   /** Deleting takes two taps: the first asks, the second deletes. */
   let confirmDelete = $state('');
+  /** The stats panel above the input (its button sits in the input box). */
+  let showStats = $state(readLocal<boolean>(STATS_KEY, false) === true);
+  /** How the last answer went; kept for this screen only. */
+  let lastStats = $state<StatsView | null>(null);
+  /** Seconds each answer of the open chat took, by message index (not saved). */
+  let took = $state<Record<number, number>>({});
+
+  // Another chat was opened: the times belong to the old one.
+  $effect(() => {
+    void chats.currentId;
+    took = {};
+  });
 
   const installed = $derived(info?.models.filter((m) => m.installed) ?? []);
   const current = $derived(installed.find((m) => m.id === chosen) ?? installed[0]);
 
   onMount(refresh);
+
+  // A download started before this screen opened (it runs on in the background):
+  // follow it through the list until it ends.
+  $effect(() => {
+    const away = info?.models.some((m) => m.downloading && !progress[m.id]);
+    if (!away) return;
+    const timer = setInterval(() => void refresh(), 2000);
+    return () => clearInterval(timer);
+  });
 
   // Settings, "Manage models": open the list (this screen may already be on display).
   $effect(() => {
@@ -80,8 +106,14 @@
   async function download(m: PhoneModel) {
     error = '';
     progress[m.id] = { downloaded: m.partial_bytes, total: m.size };
+    // The notification keeps the download going with the screen locked (ADR 0048).
+    await local.askNotifications();
     try {
-      await local.download(m.id, (p) => (progress[m.id] = p));
+      await local.download(m.id, (p) => (progress[m.id] = p), {
+        title: t('mobile.local.notifyTitle', { name: m.name }),
+        cancel: t('common.cancel'),
+        channel: t('mobile.local.notifyChannel'),
+      });
       await refresh();
       const fresh = info?.models.find((x) => x.id === m.id);
       if (fresh?.installed && installed.length <= 1) use(fresh);
@@ -141,7 +173,7 @@
         const bubble = chats.messages[answer];
         if (bubble && piece) bubble.content += piece;
       };
-      const { cancelled } = await local.generate(
+      const { cancelled, stats } = await local.generate(
         text,
         history,
         (piece) => {
@@ -152,6 +184,10 @@
         params,
       );
       if (!cancelled) show(filter.finish());
+      if (stats) {
+        lastStats = viewStats(stats, params.context_tokens ?? readFacts()[current.id]?.maxContext ?? null);
+        took[answer] = stats.totalMs / 1000;
+      }
     } catch (e) {
       error = describe(e);
     } finally {
@@ -167,6 +203,11 @@
     void local.cancel().catch(() => undefined);
   }
 
+  function toggleStats() {
+    showStats = !showStats;
+    writeLocal(STATS_KEY, showStats);
+  }
+
 </script>
 
 {#if managing || !current}
@@ -175,7 +216,7 @@
     <p class="muted small">{t('mobile.local.chooseBody')}</p>
     {#if error}<p class="note note-error" role="alert">{error}</p>{/if}
     {#each info?.models ?? [] as m (m.id)}
-      {@const p = progress[m.id]}
+      {@const p = progress[m.id] ?? (m.downloading ? { downloaded: m.partial_bytes, total: m.size } : undefined)}
       <article class="card" class:active={current?.id === m.id}>
         <div class="head">
           <strong>{m.name}</strong>
@@ -186,6 +227,7 @@
         {#if p}
           <progress max="100" value={percent(p)} aria-label={t('mobile.local.downloading', { percent: percent(p) })}></progress>
           <p class="small muted">{t('mobile.local.downloading', { percent: percent(p) })}</p>
+          <p class="small muted">{t('mobile.local.background')}</p>
           <button type="button" class="btn big" onclick={() => void local.cancelDownload(m.id)}>{t('common.cancel')}</button>
         {:else if m.installed}
           {#if current?.id === m.id}
@@ -210,42 +252,46 @@
   </section>
 {:else}
   <MobileChatBar {busy}>
-    <button type="button" class="btn model big" onclick={() => (managing = true)} title={t('mobile.local.change')}>
-      <Cpu size={18} aria-hidden="true" />{current.name}
+    <button type="button" class="pill" onclick={() => (managing = true)} title={t('mobile.local.change')}>
+      <Cpu size={20} aria-hidden="true" /><span class="name">{current.name}</span><CaretDown size={16} weight="bold" aria-hidden="true" />
     </button>
   </MobileChatBar>
   {#if error}<p class="note note-error" role="alert">{error}</p>{/if}
-  <div class="stream" aria-live="polite">
+  <div class="chat-stream" aria-live="polite" use:follow>
     {#each chats.messages as m, i (i)}
       <!-- an empty reply is shown as the status line below, not as an empty bubble -->
       {#if m.role !== 'assistant' || m.content}
+        <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : current.name}</p>
         <div class="msg {m.role}">
           <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by renderMarkdown (DOMPurify) -->
           {#if m.role === 'assistant'}{@html renderMarkdown(m.content)}{:else}{m.content}{/if}
         </div>
         {#if m.role === 'assistant' && !(busy && i === chats.messages.length - 1)}
-          <ReportAnswer answer={m.content} model={current.name} where="phone" />
+          <AnswerActions answer={m.content} model={current.name} where="phone" seconds={took[i] ?? null} />
         {/if}
       {/if}
     {/each}
     {#if phase === 'loading' || phase === 'thinking'}
-      <p class="status" role="status">
+      <p class="chat-status" role="status">
         <Spinner />{phase === 'loading' ? t('mobile.local.loading') : t('mobile.local.thinking')}
       </p>
     {/if}
   </div>
-  <form class="bar" onsubmit={(e) => (e.preventDefault(), void send())}>
-    <textarea rows="4" bind:value={input} placeholder={t('mobile.chat.placeholder')} aria-label={t('mobile.chat.placeholder')}></textarea>
-    {#if busy && phase !== 'loading'}
-      <button type="button" class="btn" onclick={stop} aria-label={t('mobile.local.stop')} title={t('mobile.local.stop')}>
-        <Stop size={18} aria-hidden="true" />
+  {#if showStats}<StatsPanel stats={lastStats} />{/if}
+  <ChatComposer
+    bind:value={input}
+    answering={busy && phase !== 'loading'}
+    disabled={busy}
+    stopLabel={t('mobile.local.stop')}
+    onSend={() => void send()}
+    onStop={stop}
+  >
+    {#snippet tools()}
+      <button type="button" class="round" aria-pressed={showStats} aria-label={t('mobile.stats.toggle')} title={t('mobile.stats.toggle')} onclick={toggleStats}>
+        <ChartBar size={24} aria-hidden="true" />
       </button>
-    {:else}
-      <button type="submit" class="btn btn-primary" disabled={busy || !input.trim()} aria-label={t('mobile.send')}>
-        <PaperPlaneRight size={18} aria-hidden="true" />
-      </button>
-    {/if}
-  </form>
+    {/snippet}
+  </ChatComposer>
 {/if}
 
 <style>
@@ -294,10 +340,6 @@
     font-size: var(--text-m, 1rem);
   }
 
-  .model.big {
-    justify-content: flex-start;
-  }
-
   .inuse {
     display: flex;
     align-items: center;
@@ -305,11 +347,6 @@
     min-height: 52px;
     color: var(--ok);
     font-weight: 600;
-  }
-
-  .bar :global(.btn) {
-    min-width: 52px;
-    min-height: 52px;
   }
 
   .badge {
@@ -330,53 +367,8 @@
     margin: 0;
   }
 
-  .model {
-    min-width: 0;
-  }
-
-  .stream {
-    display: grid;
-    flex: 1;
-    align-content: start;
-    gap: var(--space-2);
-  }
-
-  .msg {
-    max-width: 90%;
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-l);
-    overflow-wrap: anywhere;
-  }
-
-  .msg.user {
-    justify-self: end;
-    background: var(--accent-soft);
-    white-space: pre-wrap;
-  }
-
-  .msg.assistant {
-    justify-self: start;
-    background: var(--surface);
-    border: 1px solid var(--border);
-  }
-
-  .status {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--text-s);
-  }
-
-  .bar {
-    display: flex;
-    gap: var(--space-2);
-    align-items: flex-end;
-  }
-
-  .bar textarea {
-    flex: 1;
-    width: 100%;
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

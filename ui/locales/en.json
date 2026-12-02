@@ -1068,6 +1068,9 @@
       "wifi": "Big file. Best on Wi-Fi.",
       "download": "Download ({size})",
       "downloading": "Downloading… {percent}%",
+      "notifyTitle": "Downloading {name}",
+      "notifyChannel": "Model downloads",
+      "background": "You can lock your phone. The download keeps going.",
       "use": "Use",
       "inUse": "In use",
       "change": "Change the model",
@@ -1157,6 +1160,30 @@
       "label": "Report",
       "hint": "Report a wrong or offensive answer.",
       "reason": "What is wrong with this answer?"
+    },
+    "answer": {
+      "copy": "Copy answer",
+      "copied": "Copied",
+      "seconds": "{s} s"
+    },
+    "stats": {
+      "title": "Stats",
+      "toggle": "Show stats",
+      "empty": "Stats show up after the first answer.",
+      "speed": "Speed",
+      "tps": "tok/s",
+      "first": "starts in {s} s",
+      "reading": "reads {n} tok/s",
+      "tokens": "Tokens",
+      "inOutHint": "Your question → the model's answer",
+      "total": "{n} in total",
+      "memory": "Memory",
+      "ram": "{p}% of RAM",
+      "context": "Context",
+      "on": {
+        "cpu": "On the processor",
+        "gpu": "On the graphics card"
+      }
     }
   },
   "decisions": {

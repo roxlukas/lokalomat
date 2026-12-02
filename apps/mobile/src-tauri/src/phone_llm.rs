@@ -5,13 +5,15 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use lokalsi_phone_models::catalog::{Fit, PhoneCatalog, PhoneLicense};
 use lokalsi_phone_models::download::{self, DownloadError};
 use lokalsi_phone_models::storage;
-use serde::Serialize;
-use tauri::State;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
+use tauri::{AppHandle, State};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::{AppState, MobileError, Res, err};
@@ -66,6 +68,74 @@ pub struct DownloadProgress {
     total: u64,
 }
 
+/// Texts of the download notification in the app's language (ADR 0048); the
+/// percentage is added on the phone.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub struct NoticeTexts {
+    /// "Pobieranie Gemma 4 E2B"
+    title: String,
+    cancel: String,
+    /// Name of the notification channel in the system settings.
+    channel: String,
+}
+
+/// Waits before resuming after a dropped connection (Wi-Fi gone while the phone
+/// sleeps, a server hiccup); the `.part` file keeps what is already there.
+const RETRY_WAITS_S: [u64; 5] = [3, 10, 30, 60, 120];
+
+fn retryable(e: &DownloadError) -> bool {
+    match e {
+        DownloadError::Http(_) => true,
+        DownloadError::Status(s) => *s >= 500 || *s == 429,
+        _ => false,
+    }
+}
+
+fn percent_of(downloaded: u64, total: u64) -> u8 {
+    (downloaded.saturating_mul(100) / total.max(1)).min(100) as u8
+}
+
+/// Keeps the notification in step with the download and passes on a cancel pressed
+/// there. Ends when the download drops `percent`'s sender.
+#[cfg(target_os = "android")]
+async fn notice_loop(
+    app: AppHandle,
+    id: String,
+    texts: NoticeTexts,
+    mut percent: watch::Receiver<u8>,
+    cancel: CancellationToken,
+) {
+    use tauri_plugin_localllm::{DownloadNotice, LocalLlmExt};
+    loop {
+        let notice = DownloadNotice {
+            id: id.clone(),
+            title: texts.title.clone(),
+            cancel: texts.cancel.clone(),
+            channel: texts.channel.clone(),
+            percent: *percent.borrow_and_update(),
+        };
+        match app.localllm().download_notice(&notice).await {
+            Ok(true) => {
+                tracing::info!(model = %id, "phone model download cancelled from the notification");
+                cancel.cancel();
+                return;
+            }
+            Ok(false) => {}
+            Err(e) => {
+                // Without the service the download still runs while the app is open.
+                tracing::warn!(model = %id, error = %e, "download notification unavailable");
+                return;
+            }
+        }
+        // Also ask now and then without progress, so a cancel works on a stalled connection.
+        tokio::select! {
+            changed = percent.changed() => if changed.is_err() { return },
+            _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+        }
+    }
+}
+
 fn root(state: &AppState) -> PathBuf {
     state.phone_root.clone()
 }
@@ -105,11 +175,15 @@ pub fn phone_models(state: State<'_, AppState>, downloads: State<'_, Downloads>)
 }
 
 /// Downloads a model (resumes an interrupted one). Progress goes to `on_progress`;
-/// a cancel returns the code `download_cancelled`.
+/// a cancel returns the code `download_cancelled`. With `notice`, an Android
+/// foreground service shows the progress and keeps the download going while the
+/// phone is locked or the app is in the background (ADR 0048).
 #[tauri::command]
 pub async fn phone_model_download(
     id: String,
+    notice: Option<NoticeTexts>,
     on_progress: Channel<DownloadProgress>,
+    app: AppHandle,
     state: State<'_, AppState>,
     downloads: State<'_, Downloads>,
 ) -> Res<()> {
@@ -128,24 +202,83 @@ pub async fn phone_model_download(
     };
     let root = root(&state);
     let dest = storage::model_path(&root, model);
-    let available = storage::available_space(&root);
+    let total = model.file.size;
+
+    // The notification starts now, while the app is in front (Android allows a
+    // foreground service only then), before a long resume check of the .part file.
+    let (percent_tx, percent_rx) =
+        watch::channel(percent_of(storage::partial_bytes(&root, model), total));
+    #[cfg(target_os = "android")]
+    let notice_task = notice.map(|texts| {
+        tauri::async_runtime::spawn(notice_loop(
+            app.clone(),
+            id.clone(),
+            texts,
+            percent_rx,
+            cancel.clone(),
+        ))
+    });
+    #[cfg(not(target_os = "android"))]
+    let _ = (notice, percent_rx, &app);
+
     tracing::info!(model = %id, "phone model download started");
-    let result = download::download(
-        &download::client(),
-        &model.file.url(),
-        &model.file,
-        &dest,
-        available,
-        &cancel,
-        |p| {
-            let _ = on_progress.send(DownloadProgress {
-                downloaded: p.downloaded,
-                total: p.total,
-            });
-        },
-    )
-    .await;
+    let client = download::client();
+    let mut attempt = 0;
+    let result = loop {
+        let available = storage::available_space(&root);
+        let r = download::download(
+            &client,
+            &model.file.url(),
+            &model.file,
+            &dest,
+            available,
+            &cancel,
+            |p| {
+                let _ = on_progress.send(DownloadProgress {
+                    downloaded: p.downloaded,
+                    total: p.total,
+                });
+                let now = percent_of(p.downloaded, p.total);
+                percent_tx.send_if_modified(|v| std::mem::replace(v, now) != now);
+            },
+        )
+        .await;
+        match r {
+            Err(e) if retryable(&e) && attempt < RETRY_WAITS_S.len() && !cancel.is_cancelled() => {
+                let wait = RETRY_WAITS_S[attempt];
+                attempt += 1;
+                tracing::warn!(
+                    model = %id,
+                    error = %e,
+                    attempt,
+                    wait_s = wait,
+                    "phone model download interrupted, resuming from the part file"
+                );
+                tokio::select! {
+                    _ = cancel.cancelled() => break Err(DownloadError::Cancelled),
+                    _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+                }
+            }
+            r => break r,
+        }
+    };
+    drop(percent_tx);
+    #[cfg(target_os = "android")]
+    if let Some(task) = notice_task {
+        use tauri_plugin_localllm::LocalLlmExt;
+        let _ = task.await;
+        if let Err(e) = app.localllm().download_stop(&id).await {
+            tracing::warn!(model = %id, error = %e, "download notification did not close");
+        }
+    }
     downloads.lock().remove(&id);
+    match &result {
+        Ok(()) => {}
+        Err(DownloadError::Cancelled) => {
+            tracing::info!(model = %id, "phone model download cancelled")
+        }
+        Err(e) => tracing::warn!(model = %id, error = %e, "phone model download failed"),
+    }
     Ok(result?)
 }
 

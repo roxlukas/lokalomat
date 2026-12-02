@@ -17,3 +17,75 @@ html.pair-scan #app > :not(.screen):not(.app),
 html.pair-scan .app > :not(.screen) {
   visibility: hidden;
 }
+
+/* The phone is read at arm's length: every text one step larger than on the computer. */
+:root {
+  --text-xs: 13px;
+  --text-s: 14px;
+  --text-m: 16px;
+  --text-l: 18px;
+  --text-xl: 22px;
+  --text-2xl: 30px;
+}
+
+/* Phone chat (computer and on-phone model): the shapes follow Google's Edge Gallery,
+   colours and fonts stay ours. */
+.chat-stream {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-stream .who {
+  margin: var(--space-3) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-s);
+  font-weight: 600;
+}
+
+.chat-stream .who.user {
+  justify-self: end;
+}
+
+.chat-stream .msg {
+  max-width: 100%;
+  font-size: var(--text-l);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.chat-stream .msg.user {
+  justify-self: end;
+  max-width: 85%;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-xl) var(--radius-s) var(--radius-xl) var(--radius-xl);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  white-space: pre-wrap;
+}
+
+/* The answer is plain text on the page, no bubble. */
+.chat-stream .msg.assistant {
+  justify-self: stretch;
+}
+
+.chat-stream .msg.assistant > :first-child {
+  margin-top: 0;
+}
+
+.chat-stream .msg.assistant > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-stream .chat-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-m);
+}

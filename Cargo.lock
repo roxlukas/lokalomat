@@ -5174,6 +5174,8 @@ dependencies = [
 name = "tauri-plugin-localllm"
 version = "0.2.11"
 dependencies = [
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-plugin",
 ]

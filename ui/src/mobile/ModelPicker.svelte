@@ -8,7 +8,7 @@
    * Which installed model of the computer runs this mode. The choice is kept
    * on the phone; "" means the computer's default model.
    */
-  let { mode, value = $bindable('') }: { mode: Mode; value?: string } = $props();
+  let { mode, value = $bindable(''), compact = false }: { mode: Mode; value?: string; compact?: boolean } = $props();
 
   let options = $state<ModelOption[]>([]);
   const key = () => `lokalsi.mobile.model.${mode}`;
@@ -36,7 +36,17 @@
   const fallback = $derived(options.find((o) => o.default)?.name ?? '');
 </script>
 
-{#if options.length > 1}
+{#if compact}
+  <!-- the chat bar (ADR 0039): the model as a pill, no label above it -->
+  {#if options.length > 1}
+    <select class="pill" {value} onchange={(e) => pick(e.currentTarget.value)} aria-label={t('mobile.model.label')}>
+      <option value="">{fallback ? t('mobile.model.default', { name: fallback }) : t('mobile.model.auto')}</option>
+      {#each options as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+    </select>
+  {:else if options[0]}
+    <span class="pill">{options[0].name}</span>
+  {/if}
+{:else if options.length > 1}
   <label class="picker">
     <span class="small muted">{t('mobile.model.label')}</span>
     <select {value} onchange={(e) => pick(e.currentTarget.value)}>

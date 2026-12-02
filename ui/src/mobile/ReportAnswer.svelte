@@ -24,7 +24,7 @@
 </script>
 
 <button type="button" class="report" onclick={() => void report()} title={t('mobile.report.hint')}>
-  <Flag size={14} aria-hidden="true" />{t('mobile.report.label')}
+  <Flag size={20} aria-hidden="true" />{t('mobile.report.label')}
 </button>
 
 <style>
@@ -33,12 +33,13 @@
     align-items: center;
     gap: var(--space-1);
     justify-self: start;
-    min-height: 32px;
-    padding: 0 var(--space-2);
+    min-height: 44px;
+    padding: 0 var(--space-3);
     border: 0;
+    border-radius: var(--radius-pill);
     background: none;
     color: var(--text-faint);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
 
   .report:hover {

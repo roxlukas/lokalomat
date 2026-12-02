@@ -18,6 +18,7 @@
   --radius-s: 6px;
   --radius-m: 10px;
   --radius-l: 12px;
+  --radius-xl: 24px;
   --radius-pill: 999px;
 
   /* typography – bundled fonts only, the app works offline (fonts.css) */
