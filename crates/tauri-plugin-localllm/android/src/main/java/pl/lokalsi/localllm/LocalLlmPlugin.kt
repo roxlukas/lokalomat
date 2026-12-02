@@ -19,7 +19,18 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.LlmCapability
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.ModelInfo
+import com.google.ai.edge.litertlm.NoRepeatNgramConfig
+import com.google.ai.edge.litertlm.RepetitionPenaltyConfig
+import com.google.ai.edge.litertlm.ResponseFormat
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SamplerParameters
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
+import com.google.ai.edge.litertlm.SuppressTokensConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +50,12 @@ class LoadArgs {
 
     /** "cpu" (default) or "gpu" */
     var backend: String = "cpu"
+
+    /** CPU threads; null = the runtime's choice. */
+    var threads: Int? = null
+
+    /** Context window in tokens; null = the model's own. */
+    var contextTokens: Int? = null
 }
 
 @InvokeArg
@@ -55,8 +72,49 @@ class GenerateArgs {
 
     /** Earlier turns of this chat; the plugin keeps no conversation between calls. */
     var history: Array<HistoryItem> = emptyArray()
+    var params: GenerateParams? = null
     lateinit var onEvent: Channel
 }
+
+/**
+ * Inspector values for one answer (ADR 0047); every null keeps the model's own default.
+ * The page clamps the ranges; LiteRT-LM checks them again and rejects bad ones.
+ */
+@InvokeArg
+class GenerateParams {
+    var temperature: Double? = null
+    var topK: Int? = null
+    var topP: Double? = null
+    var seed: Int? = null
+    var maxOutputTokens: Int? = null
+    var repetitionPenalty: Float? = null
+    var presencePenalty: Float? = null
+    var frequencyPenalty: Float? = null
+    var penaltyWindow: Int? = null
+    var noRepeatNgram: Int? = null
+    var ngramWindow: Int? = null
+    var suppressTokens: Array<Int>? = null
+
+    /** "on", "off" or null (the model decides). */
+    var thinking: String? = null
+    var thinkingBudget: Int? = null
+
+    /** JSON schema the answer must follow. */
+    var jsonSchema: String? = null
+
+    /** "off", "on", "adaptive" or null. */
+    var speculative: String? = null
+    var speculativeLenience: Float? = null
+    var chatTemplate: String? = null
+}
+
+/** What the loaded model file says about itself. */
+private class LoadedModel(
+    val defaults: SamplerParameters?,
+    val thinking: Boolean,
+    val speculative: Boolean,
+    val maxContext: Int?,
+)
 
 /**
  * On-phone chat model (spike, docs/plans/android-local-chat.md).
@@ -70,6 +128,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile private var engine: Engine? = null
     @Volatile private var job: Job? = null
     private var backendName = "cpu"
+    @Volatile private var loaded: LoadedModel? = null
 
     /** Load, unload and destroy run one at a time, so one never closes an engine another just made. */
     private val lifecycle = Mutex()
@@ -86,6 +145,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
         withTimeoutOrNull(8000) { running?.cancelAndJoin() }
         val old = engine
         engine = null
+        loaded = null
         old?.close()
     }
 
@@ -114,6 +174,61 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Defaults and abilities stored in the model file; nothing when the file does not say. */
+    private fun describe(path: String): LoadedModel = try {
+        ModelInfo.from(path).use { info ->
+            val llm = info as? LlmCapability
+            LoadedModel(
+                defaults = runCatching { llm?.defaultSamplerParams() }.getOrNull(),
+                thinking = runCatching { llm?.supportsThinking() }.getOrNull() ?: false,
+                speculative = runCatching { llm?.hasSpeculativeDecodingSupport() }.getOrNull() ?: false,
+                maxContext = runCatching { info.maxContextTokens() }.getOrNull()?.takeIf { it > 0 },
+            )
+        }
+    } catch (t: Throwable) {
+        Logger.warn("localllm: model info unavailable: ${t.javaClass.simpleName}")
+        LoadedModel(null, thinking = false, speculative = false, maxContext = null)
+    }
+
+    /**
+     * LiteRT-LM takes top-k, top-p and temperature together: a value left on Auto
+     * comes from the model file, then from llama.cpp's usual default. The file stores 0
+     * for a value it does not set (Gemma 4 E2B sets none), so 0 is not taken as a default.
+     */
+    private fun sampler(p: GenerateParams?, model: LoadedModel?): SamplerConfig? {
+        if (p == null || (p.temperature == null && p.topK == null && p.topP == null && p.seed == null)) return null
+        val d = model?.defaults
+        return SamplerConfig(
+            topK = p.topK ?: d?.topK?.takeIf { it > 0 } ?: 40,
+            topP = p.topP ?: d?.topP?.toDouble()?.takeIf { it > 0 && it <= 1 } ?: 0.95,
+            temperature = p.temperature ?: d?.temperature?.toDouble()?.takeIf { it > 0 } ?: 0.8,
+            seed = p.seed ?: 0,
+        )
+    }
+
+    /** Only for a model that can reason; other models would reject it. */
+    private fun thinkingConfig(p: GenerateParams?, model: LoadedModel?): ThinkingConfig? {
+        if (p == null || model?.thinking != true) return null
+        return when {
+            p.thinking == "off" -> ThinkingConfig(enableThinking = false)
+            p.thinking == "on" || p.thinkingBudget != null -> ThinkingConfig(true, p.thinkingBudget ?: -1)
+            else -> null
+        }
+    }
+
+    /** Only for a model file built with a draft head. */
+    private fun speculativeConfig(p: GenerateParams?, model: LoadedModel?): SpeculativeDecodingConfig? {
+        if (p == null || model?.speculative != true) return null
+        val mode = when (p.speculative) {
+            "off" -> SpeculativeDecodingMode.OFF
+            "on" -> SpeculativeDecodingMode.ON
+            "adaptive" -> SpeculativeDecodingMode.ADAPTIVE
+            else -> null
+        }
+        if (mode == null && p.speculativeLenience == null) return null
+        return SpeculativeDecodingConfig(mode, p.speculativeLenience)
+    }
+
     @Command
     fun status(invoke: Invoke) {
         invoke.resolve(JSObject().apply {
@@ -131,21 +246,38 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
             try {
                 stopAndClose()
                 val started = SystemClock.elapsedRealtime()
-                val backend = if (args.backend == "gpu") Backend.GPU() else Backend.CPU()
+                val backend = if (args.backend == "gpu") Backend.GPU() else Backend.CPU(threadCount = args.threads)
                 val config = EngineConfig(
                     modelPath = args.path,
                     backend = backend,
+                    maxNumTokens = args.contextTokens,
                     cacheDir = activity.cacheDir.path,
                 )
                 val e = Engine(config)
                 e.initialize()
+                val model = describe(args.path)
                 engine = e
+                loaded = model
                 backendName = args.backend
                 val ms = SystemClock.elapsedRealtime() - started
-                Logger.info("localllm: loaded in $ms ms, backend ${args.backend}")
+                Logger.info(
+                    "localllm: loaded in $ms ms, backend ${args.backend}, threads ${args.threads ?: "auto"}, " +
+                        "context ${args.contextTokens ?: "auto"}"
+                )
                 invoke.resolve(JSObject().apply {
                     put("loadMs", ms)
                     put("memory", memory())
+                    put("model", JSObject().apply {
+                        // The file stores 0 for a value it does not set.
+                        model.defaults?.let {
+                            if (it.temperature > 0f) put("temperature", it.temperature.toDouble())
+                            if (it.topK > 0) put("topK", it.topK)
+                            if (it.topP > 0f) put("topP", it.topP.toDouble())
+                        }
+                        put("thinking", model.thinking)
+                        put("speculative", model.speculative)
+                        model.maxContext?.let { put("maxContext", it) }
+                    })
                 })
             } catch (t: Throwable) {
                 Logger.error("localllm: load failed: ${t.javaClass.simpleName}")
@@ -179,14 +311,53 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                     if (it.role == "assistant") Message.model(it.content) else Message.user(it.content)
                 }
                 val system = args.system?.let { Contents.of(it) }
-                val conversation = if (system != null || past.isNotEmpty()) {
-                    e.createConversation(ConversationConfig(systemInstruction = system, initialMessages = past))
-                } else {
-                    e.createConversation()
-                }
+                val p = args.params
+                val model = loaded
+                val schema = p?.jsonSchema?.takeIf { it.isNotBlank() }?.let { ResponseFormat.json(it) }
+                val penalty = p?.takeIf {
+                    it.repetitionPenalty != null || it.presencePenalty != null || it.frequencyPenalty != null
+                }?.let { RepetitionPenaltyConfig(it.repetitionPenalty, it.presencePenalty, it.frequencyPenalty, it.penaltyWindow) }
+                val ngram = p?.noRepeatNgram?.let { NoRepeatNgramConfig(it, p.ngramWindow) }
+                val suppress = p?.suppressTokens?.takeIf { it.isNotEmpty() }?.let { SuppressTokensConfig(it.toList()) }
+                val samplerConfig = sampler(p, model)
+                val thinking = thinkingConfig(p, model)
+                val speculative = speculativeConfig(p, model)
+                val template = p?.chatTemplate?.takeIf { it.isNotBlank() }
+                // Which Inspector values reach the model: names only, never the texts.
+                val used = listOfNotNull(
+                    "system".takeIf { system != null },
+                    samplerConfig?.let { "sampler(k=${it.topK}, p=${it.topP}, t=${it.temperature}, seed=${it.seed})" },
+                    "penalties".takeIf { penalty != null },
+                    "ngram".takeIf { ngram != null },
+                    "suppress(${suppress?.suppressTokens?.size})".takeIf { suppress != null },
+                    p?.maxOutputTokens?.let { "max=$it" },
+                    "thinking".takeIf { thinking != null },
+                    "schema".takeIf { schema != null },
+                    "template".takeIf { template != null },
+                    "speculative".takeIf { speculative != null },
+                )
+                Logger.info("localllm: generate with ${used.ifEmpty { listOf("model defaults") }.joinToString()}")
+                val conversation = e.createConversation(
+                    ConversationConfig(
+                        systemInstruction = system,
+                        initialMessages = past,
+                        samplerConfig = samplerConfig,
+                        enableResponseFormat = schema != null,
+                        chatTemplate = template,
+                        speculativeDecodingConfig = speculative,
+                    )
+                )
                 conversation.use { c ->
                     active = c
-                    c.sendMessageAsync(args.prompt).collect { message ->
+                    c.sendMessageAsync(
+                        args.prompt,
+                        repetitionPenaltyConfig = penalty,
+                        noRepeatNgramConfig = ngram,
+                        suppressTokensConfig = suppress,
+                        maxOutputToken = p?.maxOutputTokens,
+                        thinkingConfig = thinking,
+                        responseFormat = schema,
+                    ).collect { message ->
                         // A model that reasons first sends its thoughts on a separate channel.
                         if (message.channels["thought"].isNullOrEmpty().not()) {
                             channel.send(JSObject().apply { put("thought", true) })

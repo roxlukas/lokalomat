@@ -17,6 +17,7 @@
   import Spinner from './Spinner.svelte';
   import { ThinkFilter } from './think';
   import { gigabytes, local, percent, type PhoneModel, type PhoneModels, type Progress } from './local';
+  import { engineKey, readPhoneParams, rememberFacts } from './localParams';
 
   /** Chat with a model that runs on the phone itself (ADR 0038): no computer, no network. */
   const CHOSEN_KEY = 'lokalsi.mobile.local.model';
@@ -102,7 +103,7 @@
     }
     confirmDelete = '';
     try {
-      if (loadedId === m.id) {
+      if (loadedId.startsWith(`${m.id}|`)) {
         await local.unload();
         loadedId = '';
       }
@@ -124,11 +125,14 @@
     chats.save();
     const answer = chats.messages.length - 1;
     try {
-      if (loadedId !== current.id) {
+      // Inspector values (ADR 0047): backend, threads and context need the model loaded again.
+      const params = readPhoneParams();
+      const wanted = `${current.id}|${engineKey(params)}`;
+      if (loadedId !== wanted) {
         phase = 'loading';
         loadedId = '';
-        await local.load(current.id);
-        loadedId = current.id;
+        rememberFacts(current.id, await local.load(current.id, params));
+        loadedId = wanted;
       }
       phase = 'thinking';
       // Reasoning (`<think>…</think>`) stays hidden; the spinner shows meanwhile.
@@ -145,6 +149,7 @@
           phase = filter.thinking ? 'thinking' : 'writing';
         },
         () => (phase = 'thinking'),
+        params,
       );
       if (!cancelled) show(filter.finish());
     } catch (e) {

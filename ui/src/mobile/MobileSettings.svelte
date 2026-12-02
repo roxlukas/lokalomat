@@ -5,6 +5,7 @@
   import Trash from 'phosphor-svelte/lib/TrashIcon';
   import { t } from '../lib/i18n/index.svelte';
   import { api, describe, type Computers } from './api';
+  import MobileInspector from './MobileInspector.svelte';
 
   /** Settings: the paired computers (add, forget) and the models on this phone. */
   let {
@@ -83,6 +84,8 @@
         <Cpu size={20} aria-hidden="true" />{t('mobile.settings.manageModels')}
       </button>
     </section>
+
+    <MobileInspector />
   {/if}
 </div>
 
@@ -107,16 +110,21 @@
     display: grid;
     align-content: start;
     gap: var(--space-4);
-    padding: max(var(--space-8), env(safe-area-inset-top, 0px)) var(--space-4)
-      max(var(--space-6), env(safe-area-inset-bottom, 0px));
+    padding: 0 var(--space-4) max(var(--space-6), env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
     background: var(--bg);
   }
 
+  /* Stays on top while the long Inspector scrolls, so nothing slides under the status bar. */
   header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    padding: max(var(--space-8), env(safe-area-inset-top, 0px)) 0 var(--space-2);
+    background: var(--bg);
   }
 
   h2 {

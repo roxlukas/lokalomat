@@ -417,14 +417,123 @@
       "tags": []
     },
     {
+      "id": "bielik-11b-v3.2",
+      "name": "Bielik 11B v3.2 Instruct",
+      "publisher": "SpeakLeash",
+      "modality": "llm",
+      "engine": "llama-cpp",
+      "params_b": 11.0,
+      "description_pl": "Najnowszy i najmocniejszy polski Bielik: pisanie, redakcja i odpowiedzi w dobrej polszczyźnie.",
+      "description_en": "The newest and strongest Polish Bielik: writing, editing and answers in fluent Polish.",
+      "languages": [
+        "pl",
+        "en"
+      ],
+      "features": [
+        "chat",
+        "tools"
+      ],
+      "license": {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "commercial": "yes",
+        "eu_allowed": true,
+        "gated": false
+      },
+      "variants": [
+        {
+          "id": "q4_k_m",
+          "label": "Q4_K_M",
+          "files": [
+            {
+              "repo": "speakleash/Bielik-11B-v3.2-Instruct-GGUF",
+              "path": "Bielik-11B-v3.2-Instruct.Q4_K_M.gguf",
+              "revision": "c21142cb0d2fe290e218ae087dc870c5be4cfcff",
+              "size": 6724115232,
+              "sha256": "e416b191328c0ef938e5e64ba8deb006f8cd95530041fab8d6266279883e0d2c",
+              "role": "model"
+            }
+          ],
+          "memory_estimate_mb": 8078,
+          "platforms": [
+            "windows-x64",
+            "linux-x64",
+            "macos-arm64"
+          ],
+          "recommended_backends": [
+            "cuda",
+            "metal",
+            "vulkan",
+            "cpu"
+          ]
+        },
+        {
+          "id": "q6_k",
+          "label": "Q6_K",
+          "files": [
+            {
+              "repo": "speakleash/Bielik-11B-v3.2-Instruct-GGUF",
+              "path": "Bielik-11B-v3.2-Instruct.Q6_K.gguf",
+              "revision": "c21142cb0d2fe290e218ae087dc870c5be4cfcff",
+              "size": 9164032800,
+              "sha256": "1bc82b2b50f3ef80f4f02dca54fd3401c53f3990757d9795fe1f3e5d318b75a1",
+              "role": "model"
+            }
+          ],
+          "memory_estimate_mb": 10638,
+          "platforms": [
+            "windows-x64",
+            "linux-x64",
+            "macos-arm64"
+          ],
+          "recommended_backends": [
+            "cuda",
+            "metal",
+            "vulkan",
+            "cpu"
+          ],
+          "recommended": true
+        },
+        {
+          "id": "q8_0",
+          "label": "Q8_0",
+          "files": [
+            {
+              "repo": "speakleash/Bielik-11B-v3.2-Instruct-GGUF",
+              "path": "Bielik-11B-v3.2-Instruct.Q8_0.gguf",
+              "revision": "c21142cb0d2fe290e218ae087dc870c5be4cfcff",
+              "size": 11868875552,
+              "sha256": "d191ac3a85d3b58803d11a9e8e4e7aaf376fca39aade09b6a1c3e4e4b93b2923",
+              "role": "model"
+            }
+          ],
+          "memory_estimate_mb": 13475,
+          "platforms": [
+            "windows-x64",
+            "linux-x64",
+            "macos-arm64"
+          ],
+          "recommended_backends": [
+            "cuda",
+            "metal",
+            "vulkan",
+            "cpu"
+          ]
+        }
+      ],
+      "tags": [
+        "polski"
+      ]
+    },
+    {
       "id": "bielik-11b-v3.1",
       "name": "Bielik 11B v3.1 Instruct",
       "publisher": "SpeakLeash",
       "modality": "llm",
       "engine": "llama-cpp",
       "params_b": 11.0,
-      "description_pl": "Najmocniejszy polski Bielik do pracy lokalnej: pisanie, redakcja i odpowiedzi w dobrej polszczyźnie.",
-      "description_en": "The strongest Polish Bielik for local use: writing, editing and answers in fluent Polish.",
+      "description_pl": "Poprzednia wersja Bielika 11B, do pisania i redakcji po polsku.",
+      "description_en": "The previous Bielik 11B release, for writing and editing in Polish.",
       "languages": [
         "pl",
         "en"
