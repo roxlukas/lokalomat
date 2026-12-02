@@ -1068,6 +1068,9 @@
       "wifi": "Duży plik. Najlepiej przez Wi-Fi.",
       "download": "Pobierz ({size})",
       "downloading": "Pobieranie… {percent}%",
+      "notifyTitle": "Pobieranie {name}",
+      "notifyChannel": "Pobieranie modeli",
+      "background": "Możesz zablokować telefon. Pobieranie trwa dalej.",
       "use": "Użyj",
       "inUse": "W użyciu",
       "change": "Zmień model",
@@ -1157,6 +1160,30 @@
       "label": "Zgłoś",
       "hint": "Zgłoś złą lub obraźliwą odpowiedź.",
       "reason": "Co jest nie tak z tą odpowiedzią?"
+    },
+    "answer": {
+      "copy": "Kopiuj odpowiedź",
+      "copied": "Skopiowano",
+      "seconds": "{s} s"
+    },
+    "stats": {
+      "title": "Statystyki",
+      "toggle": "Pokaż statystyki",
+      "empty": "Statystyki pojawią się po pierwszej odpowiedzi.",
+      "speed": "Szybkość",
+      "tps": "tok/s",
+      "first": "start po {s} s",
+      "reading": "czyta {n} tok/s",
+      "tokens": "Tokeny",
+      "inOutHint": "Twoje pytanie → odpowiedź modelu",
+      "total": "łącznie {n}",
+      "memory": "Pamięć",
+      "ram": "{p}% RAM-u",
+      "context": "Kontekst",
+      "on": {
+        "cpu": "Na procesorze",
+        "gpu": "Na karcie graficznej"
+      }
     }
   },
   "decisions": {

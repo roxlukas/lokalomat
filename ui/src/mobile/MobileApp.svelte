@@ -7,7 +7,6 @@
   import SquaresFour from 'phosphor-svelte/lib/SquaresFourIcon';
   import MusicNotes from 'phosphor-svelte/lib/MusicNotesIcon';
   import Scales from 'phosphor-svelte/lib/ScalesIcon';
-  import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRightIcon';
   import Stop from 'phosphor-svelte/lib/StopIcon';
   import Gear from 'phosphor-svelte/lib/GearSixIcon';
   import WifiHigh from 'phosphor-svelte/lib/WifiHighIcon';
@@ -21,6 +20,9 @@
   import { chatCancel, chatStream } from './chat';
   import { api, describe, isOffline, toBase64, type Computers, type MobileStatus, type Transcription, type Turn } from './api';
   import { chats } from './chats.svelte';
+  import AnswerActions from './AnswerActions.svelte';
+  import ChatComposer from './ChatComposer.svelte';
+  import { follow } from './follow';
   import MobileChatBar from './MobileChatBar.svelte';
   import MobileDecision from './MobileDecision.svelte';
   import MobileGallery from './MobileGallery.svelte';
@@ -34,7 +36,6 @@
   import { phone, type Reuse } from './phone.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import PairScreen from './PairScreen.svelte';
-  import ReportAnswer from './ReportAnswer.svelte';
   import { source } from './source.svelte';
   import Spinner from './Spinner.svelte';
 
@@ -436,34 +437,31 @@
       {/if}
 
       {#if tab === 'chat'}
-        <MobileChatBar {busy}><ModelPicker mode="chat" bind:value={chatModel} /></MobileChatBar>
-        <div class="stream" aria-live="polite">
+        <MobileChatBar {busy}><ModelPicker mode="chat" compact bind:value={chatModel} /></MobileChatBar>
+        <div class="chat-stream" aria-live="polite" use:follow>
           {#each chats.messages as m, i (i)}
             <!-- an empty reply is shown as the status line below, not as an empty bubble -->
             {#if m.role !== 'assistant' || m.content}
+              <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : (status.computer_name ?? t('mobile.pair.computer'))}</p>
               <div class="msg {m.role}">
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by renderMarkdown (DOMPurify) -->
                 {#if m.role === 'assistant'}{@html renderMarkdown(m.content)}{:else}{m.content}{/if}
               </div>
-              {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<ReportAnswer answer={m.content} where={status.computer_name ?? 'computer'} />{/if}
+              {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<AnswerActions answer={m.content} where={status.computer_name ?? 'computer'} />{/if}
             {/if}
           {/each}
           {#if answering && !chats.messages[chats.messages.length - 1]?.content}
-            <p class="muted small status" role="status"><Spinner />{thinking ? t('mobile.thinking') : t('mobile.working')}</p>
+            <p class="chat-status" role="status"><Spinner />{thinking ? t('mobile.thinking') : t('mobile.working')}</p>
           {/if}
         </div>
-        <form class="bar" onsubmit={(e) => (e.preventDefault(), void send())}>
-          <textarea rows="4" bind:value={input} placeholder={t('mobile.chat.placeholder')} aria-label={t('mobile.chat.placeholder')}></textarea>
-          {#if answering}
-            <button type="button" class="btn" onclick={stopChat} aria-label={t('mobile.chat.stop')} title={t('mobile.chat.stop')}>
-              <Stop size={18} aria-hidden="true" />
-            </button>
-          {:else}
-            <button type="submit" class="btn btn-primary" disabled={busy || !input.trim()} aria-label={t('mobile.send')}>
-              <PaperPlaneRight size={18} aria-hidden="true" />
-            </button>
-          {/if}
-        </form>
+        <ChatComposer
+          bind:value={input}
+          {answering}
+          disabled={busy}
+          stopLabel={t('mobile.chat.stop')}
+          onSend={() => void send()}
+          onStop={stopChat}
+        />
       {:else if tab === 'record'}
         <div class="panel">
           <ModelPicker mode="stt" bind:value={sttModel} />
@@ -536,13 +534,6 @@
   .center {
     padding: var(--space-10);
     text-align: center;
-  }
-
-  .status {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0;
   }
 
   .muted {
@@ -639,46 +630,14 @@
     overflow-y: auto;
   }
 
+  /* Chat (like Edge Gallery): only the conversation scrolls, the input stays at the bottom. */
+  main:has(> :global(.chat-stream)) {
+    overflow: hidden;
+  }
+
   /* No tab bar below on the phone chat: keep the input clear of the system bar. */
   main.solo {
     padding-bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px));
-  }
-
-  .stream {
-    display: grid;
-    flex: 1;
-    align-content: start;
-    gap: var(--space-2);
-  }
-
-  .msg {
-    max-width: 90%;
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-l);
-    overflow-wrap: anywhere;
-  }
-
-  .msg.user {
-    justify-self: end;
-    background: var(--accent-soft);
-    white-space: pre-wrap;
-  }
-
-  .msg.assistant {
-    justify-self: start;
-    background: var(--surface);
-    border: 1px solid var(--border);
-  }
-
-  .bar {
-    display: flex;
-    gap: var(--space-2);
-    align-items: flex-end;
-  }
-
-  .bar textarea {
-    flex: 1;
-    width: 100%;
   }
 
   .panel {

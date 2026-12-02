@@ -29,6 +29,15 @@ export interface PhoneModel {
   downloading: boolean;
 }
 
+/** Texts of the download notification, in the app's language. */
+export interface DownloadNotice {
+  /** "Pobieranie Gemma 4 E2B" – the phone adds the percentage. */
+  title: string;
+  cancel: string;
+  /** Name of the notification channel in the system settings. */
+  channel: string;
+}
+
 export interface PhoneModels {
   ram_mb: number | null;
   models: PhoneModel[];
@@ -39,10 +48,34 @@ export interface Progress {
   total: number;
 }
 
+/** What LiteRT-LM measured for one answer (`benchmark` in `LocalLlmPlugin.kt`). */
+export interface Bench {
+  prefillTokens: number;
+  decodeTokens: number;
+  prefillTps: number;
+  decodeTps: number;
+  ttftS: number;
+  /** The context window of the loaded model. */
+  maxTokens: number;
+  /** Tokens of the whole chat so far. */
+  contextTokens?: number;
+}
+
+/** The `done` event: timings of one answer, the phone's memory and, where the runtime has it, `bench`. */
+export interface AnswerStats {
+  chunks: number;
+  firstMs: number;
+  totalMs: number;
+  peakPssMb: number;
+  memory?: { totalMb: number; availMb: number };
+  backend?: string;
+  bench?: Bench;
+}
+
 type GenerateEvent =
   | { token: string }
   | { thought: true }
-  | { done: true }
+  | ({ done: true } & AnswerStats)
   | { cancelled: true }
   | { error: string };
 
@@ -68,10 +101,28 @@ export const local = {
 
   models: () => invoke<PhoneModels>('phone_models'),
 
-  download(id: string, onProgress: (p: Progress) => void): Promise<void> {
+  /**
+   * Downloads a model. With `notice`, Android shows the progress in a notification and
+   * keeps downloading while the phone is locked or the app is in the background (ADR 0048).
+   */
+  download(id: string, onProgress: (p: Progress) => void, notice?: DownloadNotice): Promise<void> {
     const channel = new Channel<Progress>();
     channel.onmessage = onProgress;
-    return invoke('phone_model_download', { id, onProgress: channel });
+    return invoke('phone_model_download', { id, notice: notice ?? null, onProgress: channel });
+  },
+  /**
+   * Android 13+: asks once whether the app may show notifications (the download progress).
+   * A "no" or an error is fine: the download runs anyway.
+   */
+  async askNotifications(): Promise<void> {
+    try {
+      const state = await plugin<Record<string, string> | null>('check_permissions');
+      if (state?.notifications === 'prompt' || state?.notifications === 'prompt-with-rationale') {
+        await plugin('request_permissions', { permissions: ['notifications'] });
+      }
+    } catch {
+      // No plugin (browser) or an old Android without the permission.
+    }
   },
   cancelDownload: (id: string) => invoke<void>('phone_model_cancel', { id }),
   remove: (id: string) => invoke<void>('phone_model_delete', { id }),
@@ -105,13 +156,13 @@ export const local = {
     onToken: (text: string) => void,
     onThinking: () => void = () => undefined,
     params: PhoneParams = AUTO_PHONE_PARAMS,
-  ): Promise<{ cancelled: boolean }> {
+  ): Promise<{ cancelled: boolean; stats?: AnswerStats }> {
     return new Promise((resolve, reject) => {
       const channel = new Channel<GenerateEvent>();
       channel.onmessage = (m) => {
         if ('token' in m) onToken(m.token);
         else if ('thought' in m) onThinking();
-        else if ('done' in m) resolve({ cancelled: false });
+        else if ('done' in m) resolve({ cancelled: false, stats: m });
         else if ('cancelled' in m) resolve({ cancelled: true });
         else reject(fail('local_failed', m.error));
       };

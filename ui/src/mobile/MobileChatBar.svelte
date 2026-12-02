@@ -62,7 +62,7 @@
     aria-expanded={open}
     onclick={() => (open = true)}
   >
-    <List size={22} aria-hidden="true" />
+    <List size={26} aria-hidden="true" />
   </button>
   <div class="middle">{@render children?.()}</div>
   {#if chats.messages.length}
@@ -74,7 +74,7 @@
       onclick={clear}
       disabled={busy}
     >
-      <Trash size={20} aria-hidden="true" />{#if confirmClear}{t('mobile.chats.clearSure')}{/if}
+      <Trash size={24} aria-hidden="true" />{#if confirmClear}{t('mobile.chats.clearSure')}{/if}
     </button>
   {/if}
 </div>
@@ -137,15 +137,51 @@
     min-width: 0;
   }
 
+  .middle {
+    justify-content: center;
+  }
+
   .middle > :global(*) {
-    flex: 1;
     min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The model in the middle: a rounded pill like Edge Gallery's. */
+  .middle :global(.pill) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 48px;
+    padding: 0 var(--space-4);
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: var(--text-m);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .middle :global(select.pill) {
+    padding-right: var(--space-8);
   }
 
   .chat-bar > :global(.icon-btn),
   .chat-bar > :global(.btn) {
     min-width: 52px;
     min-height: 52px;
+    border-radius: var(--radius-pill);
+  }
+
+  .chat-bar > :global(.icon-btn) {
+    color: var(--text);
+  }
+
+  .chat-bar > :global(.icon-btn.danger) {
+    color: var(--error);
   }
 
   .sure {

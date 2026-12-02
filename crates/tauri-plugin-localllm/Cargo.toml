@@ -9,6 +9,8 @@ links = "tauri-plugin-localllm"
 
 [dependencies]
 tauri = { version = "2.12.5", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 tauri-plugin = { version = "2", features = ["build"] }

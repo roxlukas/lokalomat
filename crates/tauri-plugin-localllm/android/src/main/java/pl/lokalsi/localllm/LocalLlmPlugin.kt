@@ -1,5 +1,6 @@
 package pl.lokalsi.localllm
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
@@ -8,6 +9,7 @@ import android.os.SystemClock
 import app.tauri.Logger
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
@@ -19,6 +21,8 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.LlmCapability
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.ModelInfo
@@ -56,6 +60,21 @@ class LoadArgs {
 
     /** Context window in tokens; null = the model's own. */
     var contextTokens: Int? = null
+}
+
+/** One update of the download notification, sent by the Rust side (ADR 0048). */
+@InvokeArg
+class DownloadNoticeArgs {
+    lateinit var id: String
+    lateinit var title: String
+    lateinit var cancel: String
+    lateinit var channel: String
+    var percent: Int = 0
+}
+
+@InvokeArg
+class DownloadStopArgs {
+    lateinit var id: String
 }
 
 @InvokeArg
@@ -122,8 +141,18 @@ private class LoadedModel(
  * {"cancelled": true} or {"error": "..."}.
  * Prompt and answer texts are never written to the log.
  */
-@TauriPlugin
+@OptIn(ExperimentalApi::class)
+@TauriPlugin(
+    // Android 13+: the download notification needs the user's yes (ADR 0048);
+    // the page asks through `request_permissions` before a download.
+    permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")]
+)
 class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
+    init {
+        // Token counts and speeds for the stats panel under the chat (getBenchmarkInfo).
+        ExperimentalFlags.enableBenchmark = true
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var engine: Engine? = null
     @Volatile private var job: Job? = null
@@ -228,6 +257,20 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
         if (mode == null && p.speculativeLenience == null) return null
         return SpeculativeDecodingConfig(mode, p.speculativeLenience)
     }
+
+    /** Speeds and token counts of the last answer; nothing when the runtime does not report them. */
+    private fun benchmark(c: Conversation): JSObject? = runCatching {
+        val b = c.getBenchmarkInfo()
+        JSObject().apply {
+            put("prefillTokens", b.lastPrefillTokenCount)
+            put("decodeTokens", b.lastDecodeTokenCount)
+            put("prefillTps", b.lastPrefillTokensPerSecond)
+            put("decodeTps", b.lastDecodeTokensPerSecond)
+            put("ttftS", b.timeToFirstTokenInSecond)
+            put("maxTokens", b.maxNumTokens)
+            runCatching { c.getTokenCount() }.getOrNull()?.let { put("contextTokens", it) }
+        }
+    }.onFailure { Logger.warn("localllm: no benchmark info: ${it.javaClass.simpleName}") }.getOrNull()
 
     @Command
     fun status(invoke: Invoke) {
@@ -347,6 +390,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                         speculativeDecodingConfig = speculative,
                     )
                 )
+                var stats: JSObject? = null
                 conversation.use { c ->
                     active = c
                     c.sendMessageAsync(
@@ -371,6 +415,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                             channel.send(JSObject().apply { put("token", text) })
                         }
                     }
+                    stats = benchmark(c)
                 }
                 val total = SystemClock.elapsedRealtime() - started
                 Logger.info("localllm: generated $chunks chunks in $total ms")
@@ -382,6 +427,8 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                     put("totalMs", total)
                     put("peakPssMb", maxOf(peakPss, pssMb()))
                     put("memory", memory())
+                    put("backend", backendName)
+                    stats?.let { put("bench", it) }
                 })
             } catch (t: CancellationException) {
                 channel.send(JSObject().apply { put("cancelled", true) })
@@ -399,6 +446,33 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
     fun cancel(invoke: Invoke) {
         stopNative()
         job?.cancel()
+        invoke.resolve()
+    }
+
+    /** Shows or updates the download notification; answers whether the user cancelled there. */
+    @Command
+    fun downloadNotice(invoke: Invoke) {
+        val args = invoke.parseArgs(DownloadNoticeArgs::class.java)
+        try {
+            val cancelled = DownloadService.update(
+                activity.applicationContext,
+                args.id,
+                DownloadTexts(args.title, args.cancel, args.channel),
+                args.percent,
+            )
+            invoke.resolve(JSObject().apply { put("cancelled", cancelled) })
+        } catch (t: Throwable) {
+            // E.g. Android refused a foreground service: the download still runs while the app is open.
+            Logger.error("localllm: download notice failed: ${t.javaClass.simpleName}: ${t.message}")
+            invoke.reject(t.message ?: t.javaClass.simpleName)
+        }
+    }
+
+    /** The download ended: the notification goes away and the service stops. */
+    @Command
+    fun downloadStop(invoke: Invoke) {
+        val args = invoke.parseArgs(DownloadStopArgs::class.java)
+        DownloadService.stop(activity.applicationContext, args.id)
         invoke.resolve()
     }
 

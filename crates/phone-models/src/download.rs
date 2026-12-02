@@ -130,6 +130,10 @@ pub async fn download(
         let mut old = tokio::fs::File::open(&part).await?;
         let mut buf = vec![0u8; 1 << 20];
         loop {
+            // A big part file takes seconds to read: a cancel must not wait for it.
+            if cancel.is_cancelled() {
+                return Err(DownloadError::Cancelled);
+            }
             let n = old.read(&mut buf).await?;
             if n == 0 {
                 break;
@@ -164,7 +168,10 @@ pub async fn download(
     if offset > 0 {
         req = req.header(reqwest::header::RANGE, format!("bytes={offset}-"));
     }
-    let resp = req.send().await?;
+    let resp = tokio::select! {
+        _ = cancel.cancelled() => return Err(DownloadError::Cancelled),
+        resp = req.send() => resp?,
+    };
     let status = resp.status();
     if offset > 0 && status == reqwest::StatusCode::OK {
         // The server ignored the range: start again from the beginning, which needs

@@ -198,6 +198,26 @@ async fn resumes_with_a_range_request_after_an_interruption() {
 }
 
 #[tokio::test]
+async fn a_cancel_before_the_data_flows_keeps_the_part_file_and_asks_nothing() {
+    let server = TestServer::start(Mode::Normal).await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("model.litertlm");
+    let file = server.file(None);
+    std::fs::write(part_path(&dest), &server.body[..1_000_000]).unwrap();
+
+    // Cancelled while the part file is still being checked (ADR 0048).
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let err = run(&server, &file, &dest, None, &cancel).await.unwrap_err();
+    assert!(matches!(err, DownloadError::Cancelled));
+    assert_eq!(server.requests.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        std::fs::metadata(part_path(&dest)).unwrap().len(),
+        1_000_000
+    );
+}
+
+#[tokio::test]
 async fn starts_again_when_the_server_ignores_the_range() {
     let server = TestServer::start(Mode::IgnoreRange).await;
     let dir = tempfile::tempdir().unwrap();
