@@ -4,6 +4,7 @@
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { inApp, type MobileError, type Turn } from './api';
+import { AUTO_PHONE_PARAMS, toWire, type ModelFacts, type PhoneParams } from './localParams';
 
 export interface PhoneModel {
   id: string;
@@ -75,12 +76,20 @@ export const local = {
   cancelDownload: (id: string) => invoke<void>('phone_model_cancel', { id }),
   remove: (id: string) => invoke<void>('phone_model_delete', { id }),
 
-  /** Loads an installed model into memory (replaces the loaded one). */
-  async load(id: string): Promise<void> {
+  /**
+   * Loads an installed model into memory (replaces the loaded one) with the Inspector's
+   * backend, threads and context (ADR 0047); resolves with what the model file says about itself.
+   */
+  async load(id: string, params: PhoneParams): Promise<ModelFacts> {
     const path = await invoke<string>('phone_model_path', { id });
     try {
-      // CPU: faster and lighter than the GPU on the phone we measured (ADR 0038).
-      await plugin('load', { path, backend: 'cpu' });
+      const r = await plugin<{ model?: ModelFacts }>('load', {
+        path,
+        backend: params.backend,
+        threads: params.threads,
+        contextTokens: params.context_tokens,
+      });
+      return r?.model ?? { thinking: false, speculative: false };
     } catch (e) {
       throw fail('local_load_failed', e);
     }
@@ -95,6 +104,7 @@ export const local = {
     history: Turn[],
     onToken: (text: string) => void,
     onThinking: () => void = () => undefined,
+    params: PhoneParams = AUTO_PHONE_PARAMS,
   ): Promise<{ cancelled: boolean }> {
     return new Promise((resolve, reject) => {
       const channel = new Channel<GenerateEvent>();
@@ -108,7 +118,8 @@ export const local = {
       const past = history
         .filter((h) => h.role === 'user' || h.role === 'assistant')
         .map((h) => ({ role: h.role, content: h.content }));
-      plugin('generate', { prompt, history: past, onEvent: channel }).catch((e) =>
+      const system = params.system_prompt?.trim() ? params.system_prompt : null;
+      plugin('generate', { prompt, system, history: past, params: toWire(params), onEvent: channel }).catch((e) =>
         reject(fail('local_failed', e)),
       );
     });
