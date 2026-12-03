@@ -97,12 +97,16 @@ pub trait Backend: Send + Sync + 'static {
     /// Dropping the returned future also stops it. Returns the model name. The
     /// default sends the whole answer as one piece, so a backend that cannot
     /// stream still works.
+    ///
+    /// `tools`: OpenAI tools the phone runs itself (ADR 0051); the default ignores them.
     fn chat_stream(
         &self,
         messages: Vec<Turn>,
         model: Option<String>,
+        tools: Vec<serde_json::Value>,
         mut sink: TextSink,
     ) -> BoxFut<'_, Result<String, ApiError>> {
+        let _ = tools;
         Box::pin(async move {
             let (answer, name) = self.chat(messages, model).await?;
             sink(ChatPiece::Text(answer));
@@ -796,6 +800,12 @@ pub enum ChatPiece {
     /// The model reasons before it answers (said once).
     Thinking,
     Text(String),
+    /// The model wants one of the phone's tools (ADR 0051); comes after the text.
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: String,
+    },
 }
 
 /// What the task that writes a streamed answer reports.
@@ -829,10 +839,7 @@ async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Response, Api
         model,
         choices: vec![ChatChoice {
             index: 0,
-            message: Turn {
-                role: "assistant".into(),
-                content: answer,
-            },
+            message: Turn::text("assistant", answer),
             finish_reason: "stop".into(),
         }],
     })
@@ -847,7 +854,9 @@ async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiE
     let sink: TextSink = Box::new(move |piece| sink_tx.send(ChatEvent::Piece(piece)).is_ok());
     let backend = Arc::clone(&s.backend);
     let task = tokio::spawn(async move {
-        let result = backend.chat_stream(req.messages, req.model, sink).await;
+        let result = backend
+            .chat_stream(req.messages, req.model, req.tools, sink)
+            .await;
         let _ = tx.send(ChatEvent::End(result));
     });
     // Dropped with this future (the phone left while the model loads) or with
@@ -858,9 +867,10 @@ async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiE
         Some(event) => event,
         None => return Err(ApiError::new(500, "error", "the answer task ended")),
     };
+    // `calls`: tool calls sent so far, for their index and the finish reason.
     let stream = futures_util::stream::unfold(
-        (rx, guard, Some(first), false),
-        |(mut rx, guard, pending, done)| async move {
+        (rx, guard, Some(first), false, 0usize),
+        |(mut rx, guard, pending, done, mut calls)| async move {
             if done {
                 return None;
             }
@@ -875,13 +885,27 @@ async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiE
                 Some(ChatEvent::Piece(ChatPiece::Thinking)) => {
                     (crate::sse::thinking_event(), false)
                 }
-                Some(ChatEvent::End(Ok(model))) => (crate::sse::finish_event(&model), true),
+                Some(ChatEvent::Piece(ChatPiece::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                })) => {
+                    calls += 1;
+                    (
+                        crate::sse::tool_call_event(calls - 1, &id, &name, &arguments),
+                        false,
+                    )
+                }
+                Some(ChatEvent::End(Ok(model))) => {
+                    let reason = if calls > 0 { "tool_calls" } else { "stop" };
+                    (crate::sse::finish_event_with(&model, reason), true)
+                }
                 Some(ChatEvent::End(Err(e))) => (crate::sse::error_event(&e.code, &e.detail), true),
                 None => (crate::sse::error_event("error", ""), true),
             };
             Some((
                 Ok::<_, std::convert::Infallible>(Bytes::from(chunk)),
-                (rx, guard, None, done),
+                (rx, guard, None, done, calls),
             ))
         },
     );

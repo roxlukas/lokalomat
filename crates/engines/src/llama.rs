@@ -404,6 +404,13 @@ pub struct ChatParams {
     /// `{"type": "json_schema", "json_schema": {"schema": …}}` (structured output).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_format: Option<serde_json::Value>,
+    /// Built-in tools of this answer (ADR 0051); not sent to the engine.
+    #[serde(skip)]
+    pub builtin: crate::builtin::BuiltinTools,
+    /// OpenAI `tools` a client brought along (the phone, ADR 0051): offered to the model
+    /// as they are; the client runs them and sends the results back. Not stored.
+    #[serde(skip)]
+    pub client_tools: Vec<serde_json::Value>,
 }
 
 impl ChatParams {

@@ -22,8 +22,10 @@ export interface PanelView {
   top?: Snippet;
   /** Chips, notes and fields above the input row. */
   controls?: Snippet;
-  /** Fields under the prompt, beside the send button (the image mode's negative prompt). */
+  /** Fields under the prompt, inside the input box (the image mode's negative prompt). */
   belowPrompt?: Snippet;
+  /** Round buttons left of send in the input box (the chat's globe, the context ring). */
+  tools?: Snippet;
   /** Replaces the default text input row (the transcription drop button). */
   input?: Snippet;
   /** Something to show instead of the empty-screen examples. */

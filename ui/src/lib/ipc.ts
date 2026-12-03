@@ -6,6 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { readLocal, writeLocal } from './storage';
+import type { Artifact } from './artifacts/artifacts';
 
 export type Language = 'pl' | 'en';
 export type Theme = 'system' | 'light' | 'dark';
@@ -456,6 +457,8 @@ export interface Message {
   created_at: number;
   finished_at: number | null;
   tool_calls: ToolCallRecord[];
+  /** Documents this answer made with `artifact_create` / `artifact_edit` (ADR 0051). */
+  artifacts?: Artifact[];
   /** Context window use of an answer (ADR 0041); older messages have none. */
   context?: ContextUsage | null;
   /** Draft tokens proposed and accepted (speculative decoding, ADR 0044). */
@@ -473,6 +476,13 @@ export interface ContextUsage {
 }
 
 export type ToolCallStatus = 'pending' | 'running' | 'done' | 'error' | 'denied';
+
+/** Built-in tools of one answer (ADR 0051): documents, the web, the document to edit. */
+export interface ChatTools {
+  artifacts: boolean;
+  web: boolean;
+  focus: number | null;
+}
 
 export interface ToolCallRecord {
   id: string;
@@ -1051,8 +1061,16 @@ export const ipc = {
   renameSession: (id: number, title: string) => call<void>('rename_session', { id, title }),
   pinSession: (id: number, pinned: boolean) => call<void>('pin_session', { id, pinned }),
   deleteSession: (id: number) => call<void>('delete_session', { id }),
-  chatSend: (sessionId: number | null, text: string, model?: { modelId: string; variantId: string }) =>
-    call<ChatSent>('chat_send', { sessionId, text, modelId: model?.modelId ?? null, variantId: model?.variantId ?? null }),
+  chatSend: (sessionId: number | null, text: string, model?: { modelId: string; variantId: string }, tools?: ChatTools) =>
+    call<ChatSent>('chat_send', {
+      sessionId,
+      text,
+      modelId: model?.modelId ?? null,
+      variantId: model?.variantId ?? null,
+      tools: tools ?? null,
+    }),
+  /** Saves an artifact where the user picks; `false` when the dialog was closed (ADR 0051). */
+  saveText: (fileName: string, content: string) => call<boolean>('save_text', { fileName, content }),
   chatCancel: (messageId: number) => call<boolean>('chat_cancel', { messageId }),
   getModelParams: (modelId: string, variantId: string) => call<ModelParams>('get_model_params', { modelId, variantId }),
   setModelParams: (modelId: string, variantId: string, params: ModelParams) =>

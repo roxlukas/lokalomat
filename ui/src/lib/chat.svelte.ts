@@ -47,6 +47,7 @@ export interface ChatModelChoice {
 }
 
 const MODEL_KEY = 'lokalsi.chat-model';
+const WEB_KEY = 'lokalsi.chat-web';
 
 /** Installed chat models as `{ modelId, variantId, label }`. */
 export function chatModelOptions(models: ModelView[]): (ChatModelChoice & { label: string; tools: boolean })[] {
@@ -88,9 +89,18 @@ class ChatStore {
   currentId = $state<number | null>(null);
   messages = $state<Message[]>([]);
   model = $state<ChatModelChoice | null>(readLocal<ChatModelChoice | null>(MODEL_KEY, null));
+  /** The globe button: the model may read web pages (`web_fetch`, ADR 0051). Off by default. */
+  web = $state(readLocal<boolean>(WEB_KEY, false));
+  /** The document the user opened last in this chat: the model gets its text for edits. */
+  focus = $state<number | null>(null);
 
   current = $derived(this.sessions.find((s) => s.id === this.currentId) ?? null);
   active = $derived(this.messages.find((m) => m.role === 'assistant' && !isFinished(m)) ?? null);
+
+  setWeb(on: boolean): void {
+    this.web = on;
+    writeLocal(WEB_KEY, on);
+  }
 
   setModel(choice: ChatModelChoice | null): void {
     this.model = choice;
@@ -107,17 +117,20 @@ class ChatStore {
 
   async open(id: number): Promise<void> {
     this.currentId = id;
+    this.focus = null;
     this.messages = await ipc.getMessages(id);
   }
 
   startNew(): void {
     this.currentId = null;
+    this.focus = null;
     this.messages = [];
   }
 
   /** Sends `text`; throws command errors (e.g. no model, engine missing) to the caller. */
   async send(text: string): Promise<void> {
-    const sent = await ipc.chatSend(this.currentId, text, this.model ?? undefined);
+    const tools = { artifacts: true, web: this.web, focus: this.focus };
+    const sent = await ipc.chatSend(this.currentId, text, this.model ?? undefined, tools);
     if (this.currentId !== sent.session.id) {
       this.currentId = sent.session.id;
       this.messages = [];

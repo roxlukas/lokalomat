@@ -310,3 +310,107 @@
     box-shadow: var(--shadow);
   }
 }
+
+/* The input box (as on the phone, ADR 0051): the text on top, round buttons under it. */
+.workshop .command-bar .composer {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--bg);
+}
+
+.workshop .command-bar .composer:focus-within {
+  border-color: var(--accent);
+}
+
+.workshop .command-bar .composer > textarea {
+  width: 100%;
+  min-height: 2lh;
+  max-height: 40vh;
+  padding: var(--space-2) 0 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: var(--text-m, 1rem);
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+.workshop .command-bar .composer .below {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-right: var(--space-2);
+}
+
+.workshop .command-bar .composer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.workshop .command-bar .composer-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.workshop .command-bar .composer .round {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+}
+
+.workshop .command-bar .composer .round:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.workshop .command-bar .composer .round[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.workshop .command-bar .composer .round.send {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.workshop .command-bar .composer .round.send:disabled {
+  opacity: 0.4;
+}
+
+.workshop .command-bar .composer .round.stop {
+  border-color: var(--error);
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+/* A document beside the chat (ADR 0051); "full screen" makes the viewer cover the window. */
+.workshop .artifact-side {
+  flex: 0 0 min(48%, 820px);
+  min-width: 320px;
+  height: 100%;
+}
+
+.workshop .artifact-side.full {
+  flex: 0 0 0;
+  min-width: 0;
+}

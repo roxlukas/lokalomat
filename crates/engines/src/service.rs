@@ -19,6 +19,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use crate::builtin;
 use crate::install::{self, InstallError};
 use crate::llama::{
     self, ChatError, ChatMessage, ChatParams, DraftLaunch, LaunchExtras, RunningServer,
@@ -1159,6 +1160,9 @@ impl EngineService {
         let Ok(Some(target)) = chats.message(message_id) else {
             return;
         };
+        // Documents of the earlier answers (ADR 0051): the model sees their labels, and
+        // `artifact_edit` works on their newest versions.
+        let mut earlier_artifacts: Vec<builtin::Artifact> = Vec::new();
         let mut history: Vec<ChatMessage> = match chats.messages(target.session_id) {
             Ok(all) => all
                 .into_iter()
@@ -1171,7 +1175,14 @@ impl EngineService {
                         Role::User => "user",
                         Role::Assistant => "assistant",
                     };
-                    ChatMessage::text(role, m.content)
+                    let artifacts = builtin::parse_artifacts(&m.artifacts);
+                    let text = if artifacts.is_empty() {
+                        m.content
+                    } else {
+                        builtin::plain_text(&m.content, &artifacts)
+                    };
+                    earlier_artifacts.extend(artifacts);
+                    ChatMessage::text(role, text)
                 })
                 .collect(),
             Err(e) => {
@@ -1220,16 +1231,42 @@ impl EngineService {
             }
         }
 
-        // Tools from enabled MCP servers, only for models that can call tools.
-        // Known before loading: their descriptions decide the context window.
+        // Built-in tools (ADR 0051) and tools from enabled MCP servers, only for
+        // models that can call tools. Known before loading: their descriptions
+        // decide the context window.
         let host = self.tool_host();
         // llama-server refuses a JSON schema together with tools, so structured
         // output turns the tools off for this chat (ADR 0044).
         let structured = params.response_format.is_some();
-        let tools: Vec<ToolDef> = match (&host, model.supports_tools && !structured) {
-            (Some(h), true) => h.tools().await,
-            _ => Vec::new(),
+        let can_call = model.supports_tools && !structured;
+        let mut tools: Vec<ToolDef> = if can_call {
+            builtin::defs(&params.builtin)
+        } else {
+            Vec::new()
         };
+        if let (Some(h), true) = (&host, can_call) {
+            // An MCP tool with a built-in name would be unreachable: leave it out.
+            tools.extend(
+                h.tools()
+                    .await
+                    .into_iter()
+                    .filter(|t| !builtin::is_builtin(&t.function_name)),
+            );
+        }
+        let mut artifacts = builtin::ArtifactState::new(earlier_artifacts);
+        if can_call && params.builtin.artifacts {
+            // The text of one document, so the model can change it with artifact_edit.
+            let note = artifacts.focus_note(params.builtin.focus);
+            if !note.is_empty() {
+                match history.first_mut() {
+                    Some(first) if first.role == "system" => {
+                        let text = first.content.take().unwrap_or_default();
+                        first.content = Some(format!("{text}\n\n{note}"));
+                    }
+                    _ => history.insert(0, ChatMessage::text("system", note)),
+                }
+            }
+        }
         if structured && model.supports_tools {
             tracing::debug!(message_id, "structured output on, tools not offered");
         }
@@ -1385,7 +1422,7 @@ impl EngineService {
             content.push_str(&out.content);
             reasoning.push_str(&out.reasoning);
 
-            if out.cancelled || out.tool_calls.is_empty() || host.is_none() {
+            if out.cancelled || out.tool_calls.is_empty() || tools.is_empty() {
                 last = Some(out);
                 break;
             }
@@ -1416,6 +1453,68 @@ impl EngineService {
                     duration_ms: None,
                 };
                 let model_text = match (def, &host) {
+                    // Built-in tools run here, without consent (ADR 0051).
+                    (Some(def), _) if builtin::is_builtin(&def.function_name) => {
+                        record.status = ToolCallStatus::Running;
+                        records.push(record.clone());
+                        self.publish_tools(message_id, &records);
+                        records.pop();
+                        let args: serde_json::Value = serde_json::from_str(&call.arguments)
+                            .unwrap_or(serde_json::Value::Null);
+                        let started = Instant::now();
+                        let (text, made) = match def.function_name.as_str() {
+                            builtin::WEB_FETCH => {
+                                let url = args["url"].as_str().unwrap_or("").to_owned();
+                                let limit = lokalsi_web::chars_for_context(Some(ctx));
+                                let fetched = tokio::select! {
+                                    t = lokalsi_web::fetch_for_model(&url, limit) => Some(t),
+                                    _ = cancel.cancelled() => None,
+                                };
+                                match fetched {
+                                    Some(t) => (t, None),
+                                    None => {
+                                        record.status = ToolCallStatus::Error;
+                                        records.push(record);
+                                        self.publish_tools(message_id, &records);
+                                        let _ = chats.save_output(
+                                            message_id, &content, &reasoning, None, None,
+                                        );
+                                        self.update_message(
+                                            message_id,
+                                            MessageStatus::Cancelled,
+                                            None,
+                                        );
+                                        return;
+                                    }
+                                }
+                            }
+                            builtin::ARTIFACT_EDIT => artifacts.edit(&args),
+                            _ => artifacts.create(&args),
+                        };
+                        record.duration_ms = Some(started.elapsed().as_millis() as u64);
+                        let failed = serde_json::from_str::<serde_json::Value>(&text)
+                            .ok()
+                            .is_some_and(|v| v.get("error").is_some());
+                        record.status = if failed {
+                            ToolCallStatus::Error
+                        } else {
+                            ToolCallStatus::Done
+                        };
+                        record.result = Some(preview(&text));
+                        if let Some(index) = made {
+                            // The document goes with the answer; a marker keeps its place.
+                            let mark = builtin::marker(index);
+                            content.push_str(&mark);
+                            self.events.chat_delta(message_id, &mark, "");
+                            let stored = serde_json::to_value(&artifacts.made).unwrap_or_default();
+                            if let Err(e) = chats.save_artifacts(message_id, &stored) {
+                                tracing::warn!(error = %e, message_id, "cannot save the document");
+                            }
+                            let _ = chats.save_output(message_id, &content, &reasoning, None, None);
+                            tracing::info!(message_id, tool = %def.function_name, "document saved");
+                        }
+                        text
+                    }
                     (Some(def), Some(host)) => {
                         let allowed = if def.ask {
                             records.push(record.clone());
@@ -1729,14 +1828,14 @@ impl EngineService {
             "completion prompt"
         );
         let started = Instant::now();
+        // A client's tools only for a model that can call them (ADR 0051).
+        let tools: &[serde_json::Value] = if model.supports_tools {
+            &params.client_tools
+        } else {
+            &[]
+        };
         let out = stream_with(
-            &self.http,
-            &endpoint,
-            messages,
-            &[],
-            params,
-            cancel,
-            on_delta,
+            &self.http, &endpoint, messages, tools, params, cancel, on_delta,
         )
         .await
         .map_err(|failed| {

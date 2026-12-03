@@ -64,11 +64,62 @@ pub struct Info {
     pub free: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Turn {
-    /// `system`, `user` or `assistant`.
+    /// `system`, `user`, `assistant` or `tool` (a tool's result, ADR 0051).
     pub role: String,
+    #[serde(default)]
     pub content: String,
+    /// An assistant turn that called the client's tools (ADR 0051).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<TurnToolCall>,
+    /// A `tool` turn: the call it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+}
+
+impl Turn {
+    pub fn text(role: &str, content: impl Into<String>) -> Self {
+        Turn {
+            role: role.into(),
+            content: content.into(),
+            ..Turn::default()
+        }
+    }
+}
+
+/// One tool call in the OpenAI shape: `{id, type: "function", function: {name, arguments}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnToolCall {
+    pub id: String,
+    #[serde(rename = "type", default = "function_type")]
+    pub kind: String,
+    pub function: FunctionCall,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionCall {
+    pub name: String,
+    /// JSON text, as the model wrote it.
+    #[serde(default)]
+    pub arguments: String,
+}
+
+fn function_type() -> String {
+    "function".into()
+}
+
+impl TurnToolCall {
+    pub fn new(id: &str, name: &str, arguments: &str) -> Self {
+        TurnToolCall {
+            id: id.into(),
+            kind: function_type(),
+            function: FunctionCall {
+                name: name.into(),
+                arguments: arguments.into(),
+            },
+        }
+    }
 }
 
 /// `GET /v1/models?mode=chat|stt|tts|image|music|decision` – models installed on the computer
@@ -105,6 +156,10 @@ pub struct ChatRequest {
     /// it and answer with one JSON body, which the phone also accepts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stream: bool,
+    /// OpenAI `tools` the phone runs itself (ADR 0051); the answer may then end with
+    /// `tool_calls`. Computers that predate it ignore them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -377,4 +432,42 @@ mod tests {
                 .unwrap();
         assert!(pro.pro);
     }
+}
+
+/// `GET /v1/tools` (Pro, ADR 0051): one MCP tool of the computer the phone may offer to
+/// its models. Tools the computer blocks are left out. A free computer has no such route.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteTool {
+    /// `<server slug>__<tool>`, unique among the computer's tools.
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// JSON schema of the arguments.
+    #[serde(default)]
+    pub parameters: serde_json::Value,
+    /// Ask the user on the phone before every call ("Ask" policy on the computer).
+    #[serde(default)]
+    pub ask: bool,
+    /// The tool sends data off the computer.
+    #[serde(default)]
+    pub remote: bool,
+    /// Name of the MCP server, shown in the consent card.
+    #[serde(default)]
+    pub server: String,
+}
+
+/// `POST /v1/tools/call` (Pro, ADR 0051).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolCallRequest {
+    pub name: String,
+    #[serde(default)]
+    pub arguments: serde_json::Value,
+}
+
+/// What a tool of the computer answered; `is_error` = the tool itself reported a failure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolCallResult {
+    pub text: String,
+    #[serde(default)]
+    pub is_error: bool,
 }

@@ -12,12 +12,31 @@
   import { logToApp } from '../errors';
   import { storedErrorParams } from '../feedback';
   import SlotHost from './SlotHost.svelte';
+  import BuiltinToolCall from './BuiltinToolCall.svelte';
   import { settings } from '../settings.svelte';
+  import ArtifactChip from '../artifacts/ArtifactChip.svelte';
+  import { segments, type Artifact } from '../artifacts/artifacts';
+  import { artifactPanel } from '../artifacts/panel.svelte';
 
-  let { message, onCancel }: { message: Message; onCancel: (id: number) => void } = $props();
+  /** Built-in tools (ADR 0051) show here; the edition's slot shows the rest (MCP). */
+  const BUILTIN = new Set(['artifact_create', 'artifact_edit', 'web_fetch']);
+
+  /** `onOpen` tells the chat which document the user looked at last. */
+  let { message, onCancel, onOpen }: { message: Message; onCancel: (id: number) => void; onOpen?: (a: Artifact) => void } = $props();
+  let parts = $derived(
+    message.role === 'assistant' && message.artifacts?.length
+      ? segments(message.content, message.artifacts).map((p) => (p.kind === 'text' ? { ...p, html: renderMarkdown(p.text) } : p))
+      : null,
+  );
+
+  /** The document opens in the panel beside the chat (ADR 0051). */
+  function show(a: Artifact) {
+    artifactPanel.show(a);
+    onOpen?.(a);
+  }
 
   let copied = $state(false);
-  let html = $derived(message.role === 'assistant' ? renderMarkdown(message.content) : '');
+  let html = $derived(message.role === 'assistant' && !message.artifacts?.length ? renderMarkdown(message.content) : '');
   let finished = $derived(isFinished(message));
   let modelName = $derived.by(() => {
     const m = message.model_id ? models.byId(message.model_id) : undefined;
@@ -108,7 +127,11 @@
     {#if message.tool_calls?.length}
       <div class="tools">
         {#each message.tool_calls as call (call.id)}
-          <SlotHost name="tool-call" props={{ call }} />
+          {#if BUILTIN.has(call.function_name)}
+            <BuiltinToolCall {call} />
+          {:else}
+            <SlotHost name="tool-call" props={{ call }} />
+          {/if}
         {/each}
       </div>
     {/if}
@@ -116,7 +139,15 @@
     {#if message.content}
       <!-- Sanitised by DOMPurify in renderMarkdown(); clicks on links are intercepted. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="body" onclick={onBodyClick} use:codeCopy={html}>{@html html}</div>
+      <div class="body" onclick={onBodyClick} use:codeCopy={message.content}>
+        {#if parts}
+          {#each parts as part, i (i)}
+            {#if part.kind === 'text'}{@html part.html}{:else}<ArtifactChip artifact={part.artifact} onOpen={show} />{/if}
+          {/each}
+        {:else}
+          {@html html}
+        {/if}
+      </div>
     {:else if !finished}
       <p class="waiting">{t(`chat.waiting.${message.status}`)}</p>
     {/if}

@@ -6,18 +6,34 @@
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Eye from 'phosphor-svelte/lib/EyeIcon';
   import X from 'phosphor-svelte/lib/XIcon';
-  import { t } from '../lib/i18n/index.svelte';
-  import { renderMarkdown } from '../lib/markdown';
-  import { api, describe, inApp, type Artifact } from './api';
-  import { fileName, toHtml, toMarkdown, type ArtifactFormat } from './artifacts';
-  import { local } from './local';
+  import ArrowsOut from 'phosphor-svelte/lib/ArrowsOutIcon';
+  import ArrowsIn from 'phosphor-svelte/lib/ArrowsInIcon';
+  import { t } from '../i18n/index.svelte';
+  import { renderMarkdown } from '../markdown';
+  import { fileName, toHtml, toMarkdown, type Artifact, type ArtifactActions, type ArtifactFormat } from './artifacts';
 
   /**
    * An artifact on the full screen (ADR 0049). Markdown is a white document page;
    * HTML is shown as the page it is, in a sandbox without scripts (model output is untrusted).
    * `versions` (oldest first) are all versions of the document: arrows step through them (ADR 0050).
+   * `docked` (the computer, ADR 0051): a panel beside the chat; `onFull` switches it to the
+   * whole window and back.
    */
-  let { artifact, versions = [], onClose }: { artifact: Artifact; versions?: Artifact[]; onClose: () => void } = $props();
+  let {
+    artifact,
+    versions = [],
+    actions = {},
+    onClose,
+    docked = false,
+    onFull,
+  }: {
+    artifact: Artifact;
+    versions?: Artifact[];
+    actions?: ArtifactActions;
+    onClose: () => void;
+    docked?: boolean;
+    onFull?: () => void;
+  } = $props();
 
   /** The version picked with the arrows; null = the one whose chip was tapped. */
   let picked = $state<number | null>(null);
@@ -33,7 +49,10 @@
 
   onMount(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') (menu ? (menu = false) : onClose());
+      if (e.key !== 'Escape') return;
+      if (menu) menu = false;
+      else if (!docked && onFull) onFull();
+      else if (!docked) onClose();
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -49,27 +68,54 @@
     note = '';
     try {
       if (format === 'pdf') {
-        if (!inApp) return window.print();
-        await local.printPdf(shown.title, toHtml(shown));
+        await (actions.printPdf ?? printInPage)(shown.title, toHtml(shown));
         return;
       }
       const text = format === 'html' ? toHtml(shown) : toMarkdown(shown);
       const name = fileName(shown, format);
-      if (!inApp) {
+      if (!actions.saveText) {
         const url = URL.createObjectURL(new Blob([text], { type: format === 'html' ? 'text/html' : 'text/markdown' }));
         const a = Object.assign(document.createElement('a'), { href: url, download: name });
         a.click();
         URL.revokeObjectURL(url);
         return;
       }
-      if (await api.saveText(name, text)) note = t('jobs.saved');
+      if (await actions.saveText(name, text)) note = t('jobs.saved');
     } catch (e) {
-      note = describe(e);
+      note = actions.describe ? actions.describe(e) : String(e);
     }
+  }
+
+  /**
+   * PDF without a native print path (the computer, a browser): the page in a hidden,
+   * script-less frame and the webview's print dialog, where "Save as PDF" makes the file.
+   */
+  function printInPage(title: string, html: string): Promise<void> {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-modals allow-same-origin');
+    frame.title = title;
+    frame.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0';
+    frame.srcdoc = html;
+    return new Promise((resolve) => {
+      frame.onload = () => {
+        frame.contentWindow?.print();
+        setTimeout(() => {
+          frame.remove();
+          resolve();
+        }, 1000);
+      };
+      document.body.appendChild(frame);
+    });
   }
 </script>
 
-<div class="viewer" role="dialog" aria-modal="true" aria-labelledby="artifact-title">
+<div
+  class="viewer"
+  class:docked
+  role={docked ? 'complementary' : 'dialog'}
+  aria-modal={docked ? undefined : true}
+  aria-labelledby="artifact-title"
+>
   <header>
     <h2 id="artifact-title">{shown.title}</h2>
     <button
@@ -102,6 +148,17 @@
         </div>
       {/if}
     </div>
+    {#if onFull}
+      <button
+        type="button"
+        class="icon"
+        aria-label={docked ? t('mobile.artifact.fullScreen') : t('mobile.artifact.beside')}
+        title={docked ? t('mobile.artifact.fullScreen') : t('mobile.artifact.beside')}
+        onclick={onFull}
+      >
+        {#if docked}<ArrowsOut size={22} aria-hidden="true" />{:else}<ArrowsIn size={22} aria-hidden="true" />{/if}
+      </button>
+    {/if}
     <button type="button" class="icon" aria-label={t('common.close')} title={t('common.close')} onclick={onClose}>
       <X size={24} aria-hidden="true" />
     </button>
@@ -144,6 +201,17 @@
     background: var(--bg);
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Beside the chat on the computer: a column, not an overlay. */
+  .viewer.docked {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    height: 100%;
+    min-width: 0;
+    border-left: 1px solid var(--border);
+    padding: 0;
   }
 
   .versions {

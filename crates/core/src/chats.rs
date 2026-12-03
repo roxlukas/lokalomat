@@ -114,6 +114,14 @@ pub struct Message {
     pub draft_n: Option<i64>,
     #[serde(default)]
     pub draft_accepted: Option<i64>,
+    /// Documents the model made in this answer (JSON array of `{id, version, title,
+    /// type, content}`, ADR 0051); `content` marks where each one goes.
+    #[serde(default = "empty_array")]
+    pub artifacts: serde_json::Value,
+}
+
+fn empty_array() -> serde_json::Value {
+    serde_json::json!([])
 }
 
 /// Context window use after an answer (ADR 0041). Token counts come from the
@@ -157,7 +165,7 @@ pub fn context_breakdown(
     ((prompt_tokens - system - tools).max(0), system, tools)
 }
 
-const MESSAGE_COLUMNS: &str = "id, session_id, role, content, reasoning, model_id, variant_id, status, error, tokens, tokens_per_second, created_at, finished_at, tool_calls, context, draft_n, draft_accepted";
+const MESSAGE_COLUMNS: &str = "id, session_id, role, content, reasoning, model_id, variant_id, status, error, tokens, tokens_per_second, created_at, finished_at, tool_calls, context, draft_n, draft_accepted, artifacts";
 
 fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -181,6 +189,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
             .and_then(|c| serde_json::from_str(&c).ok()),
         draft_n: r.get(15)?,
         draft_accepted: r.get(16)?,
+        artifacts: serde_json::from_str(&r.get::<_, String>(17)?).unwrap_or_else(|_| empty_array()),
     })
 }
 
@@ -409,6 +418,15 @@ impl<'a> Chats<'a> {
         self.db.conn().execute(
             "UPDATE messages SET tool_calls = ?2 WHERE id = ?1",
             params![id, calls.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// The documents of an answer (ADR 0051), all of them each time.
+    pub fn save_artifacts(&self, id: i64, artifacts: &serde_json::Value) -> Result<(), DbError> {
+        self.db.conn().execute(
+            "UPDATE messages SET artifacts = ?2 WHERE id = ?1",
+            params![id, artifacts.to_string()],
         )?;
         Ok(())
     }

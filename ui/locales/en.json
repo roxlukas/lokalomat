@@ -791,7 +791,27 @@
     },
     "preparingEngine": "Getting chat ready… {percent}%",
     "draft": "hits: {share}%",
-    "draftTip": "The helper model proposed {drafted} tokens, {accepted} were accepted."
+    "draftTip": "The helper model proposed {drafted} tokens, {accepted} were accepted.",
+    "tool": {
+      "web_fetch": {
+        "running": "Reading {host}…",
+        "done": "Read {host}",
+        "error": "Could not read {host}"
+      },
+      "artifact_create": {
+        "running": "Making a document…",
+        "done": "Made a document",
+        "error": "Could not make the document"
+      },
+      "artifact_edit": {
+        "running": "Changing the document…",
+        "done": "Changed the document",
+        "error": "Could not change the document"
+      }
+    },
+    "web": "Internet",
+    "webOn": "The model can read web pages.",
+    "webOff": "The model does not read web pages."
   },
   "mcp": {
     "templates": {
@@ -1205,8 +1225,18 @@
       "older": "Older version",
       "newer": "Newer version",
       "version": "Version {n} of {total}",
-      "versionShort": "version {n}"
-    }
+      "versionShort": "version {n}",
+      "fullScreen": "Full screen",
+      "beside": "Beside the chat"
+    },
+    "consent": {
+      "title": "Let the model use this tool?",
+      "remote": "This tool sends data off the computer.",
+      "details": "Details",
+      "allow": "Allow",
+      "deny": "Don't allow"
+    },
+    "computerTools": "Computer's tools"
   },
   "decisions": {
     "type": "Question type",

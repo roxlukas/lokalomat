@@ -24,6 +24,7 @@ base64.workspace = true
 lokalsi-api-gateway = { workspace = true, features = ["client"] }
 # Models that run on the phone itself: catalog, download, storage.
 lokalsi-phone-models.workspace = true
+lokalsi-web.workspace = true
 tokio-util.workspace = true
 # "Zapisz" on a result: the system save picker and writing to the picked file (ADR 0027).
 tauri-plugin-dialog = "2.8.4"

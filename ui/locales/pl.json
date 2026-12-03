@@ -791,7 +791,27 @@
     },
     "preparingEngine": "Przygotowuję czat… {percent}%",
     "draft": "trafienia: {share}%",
-    "draftTip": "Model pomocniczy zaproponował {drafted} tokenów, przyjęto {accepted}."
+    "draftTip": "Model pomocniczy zaproponował {drafted} tokenów, przyjęto {accepted}.",
+    "tool": {
+      "web_fetch": {
+        "running": "Czytam stronę {host}…",
+        "done": "Przeczytano stronę {host}",
+        "error": "Nie udało się przeczytać strony {host}"
+      },
+      "artifact_create": {
+        "running": "Tworzę dokument…",
+        "done": "Utworzono dokument",
+        "error": "Nie udało się utworzyć dokumentu"
+      },
+      "artifact_edit": {
+        "running": "Poprawiam dokument…",
+        "done": "Poprawiono dokument",
+        "error": "Nie udało się poprawić dokumentu"
+      }
+    },
+    "web": "Internet",
+    "webOn": "Model może czytać strony internetowe.",
+    "webOff": "Model nie czyta stron internetowych."
   },
   "mcp": {
     "templates": {
@@ -1205,8 +1225,18 @@
       "older": "Starsza wersja",
       "newer": "Nowsza wersja",
       "version": "Wersja {n} z {total}",
-      "versionShort": "wersja {n}"
-    }
+      "versionShort": "wersja {n}",
+      "fullScreen": "Pełny ekran",
+      "beside": "Obok czatu"
+    },
+    "consent": {
+      "title": "Pozwolić modelowi użyć narzędzia?",
+      "remote": "To narzędzie wysyła dane poza komputer.",
+      "details": "Szczegóły",
+      "allow": "Pozwól",
+      "deny": "Nie pozwalaj"
+    },
+    "computerTools": "Narzędzia komputera"
   },
   "decisions": {
     "type": "Rodzaj pytania",

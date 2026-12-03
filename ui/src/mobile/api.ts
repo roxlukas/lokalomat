@@ -5,6 +5,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { t } from '../lib/i18n/index.svelte';
 import type { DecisionAnswer, DecisionQuestion } from '../lib/ipc';
+import type { Artifact } from '../lib/artifacts/artifacts';
+
+export type { Artifact };
 
 export type { DecisionAnswer, DecisionQuestion };
 
@@ -36,16 +39,6 @@ export interface Turn {
   artifacts?: Artifact[];
 }
 
-/** A document made by the model with `artifact_create` (ADR 0049), one version of it (ADR 0050). */
-export interface Artifact {
-  title: string;
-  type: 'html' | 'md';
-  content: string;
-  /** Number of the document in its chat; versions of one document share it. */
-  id?: number;
-  /** 1 when made, +1 with each `artifact_edit`. */
-  version?: number;
-}
 
 export interface Transcription {
   text: string;

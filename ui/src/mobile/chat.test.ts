@@ -42,7 +42,7 @@ describe('streamed chat with the computer', () => {
     channel?.onmessage({ event: 'token', text: 'Cze' });
     channel?.onmessage({ event: 'token', text: 'ść' });
     channel?.onmessage({ event: 'done' });
-    await expect(done).resolves.toEqual({ cancelled: false });
+    await expect(done).resolves.toMatchObject({ cancelled: false });
     expect(pieces).toEqual(['Cze', 'ść']);
   });
 
@@ -62,7 +62,7 @@ describe('streamed chat with the computer', () => {
     const done = chatStream([], null, (t) => pieces.push(t));
     channel?.onmessage({ event: 'token', text: 'a' });
     channel?.onmessage({ event: 'cancelled' });
-    await expect(done).resolves.toEqual({ cancelled: true });
+    await expect(done).resolves.toMatchObject({ cancelled: true });
     expect(pieces).toEqual(['a']);
   });
 
@@ -77,6 +77,34 @@ describe('streamed chat with the computer', () => {
     invokeResult = Promise.reject({ code: 'not_paired', message: 'not paired' });
     const { chatStream } = await load();
     await expect(chatStream([], null, () => undefined)).rejects.toMatchObject({ code: 'not_paired' });
+  });
+
+  it('runs the tools the model calls and asks again with their results', async () => {
+    const { chatWithTools } = await load();
+    const pieces: string[] = [];
+    const ran: string[] = [];
+    const tools = [{ type: 'function', function: { name: 'web_fetch' } }];
+    const done = chatWithTools([{ role: 'user', content: 'hej' }], null, (t) => pieces.push(t), () => undefined, {
+      tools,
+      run: async (call) => {
+        ran.push(call.name);
+        return { content: 'strona' };
+      },
+    });
+    expect(invoked[0]?.args.tools).toEqual(tools);
+    channel?.onmessage({ event: 'token', text: 'Sprawdzam. ' });
+    channel?.onmessage({ event: 'tool_call', id: 'c1', name: 'web_fetch', arguments: '{"url":"x.pl"}' });
+    channel?.onmessage({ event: 'done' });
+    await vi.waitFor(() => expect(invoked).toHaveLength(2));
+    const turns = invoked[1]?.args.messages as { role: string; content: string; tool_call_id?: string }[];
+    expect(turns.map((t) => t.role)).toEqual(['user', 'assistant', 'tool']);
+    expect(turns[1]).toMatchObject({ content: 'Sprawdzam. ', tool_calls: [{ id: 'c1', function: { name: 'web_fetch' } }] });
+    expect(turns[2]).toEqual({ role: 'tool', content: '{"content":"strona"}', tool_call_id: 'c1' });
+    channel?.onmessage({ event: 'token', text: 'Gotowe' });
+    channel?.onmessage({ event: 'done' });
+    await expect(done).resolves.toEqual({ cancelled: false });
+    expect(ran).toEqual(['web_fetch']);
+    expect(pieces).toEqual(['Sprawdzam. ', 'Gotowe']);
   });
 
   it('asks the phone to stop the answer', async () => {

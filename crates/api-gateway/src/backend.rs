@@ -207,6 +207,30 @@ pub async fn detached<T: Send + 'static>(
         .map_err(api_err)
 }
 
+/// The phone's turns for the engine. With `tools` (ADR 0051) the assistant's tool calls
+/// and the `tool` results stay; without them only the plain text turns.
+fn chat_messages(turns: Vec<Turn>, tools: bool) -> Vec<ChatMessage> {
+    turns
+        .into_iter()
+        .filter_map(|t| match t.role.as_str() {
+            "assistant" if tools && !t.tool_calls.is_empty() => Some(ChatMessage {
+                role: t.role,
+                content: (!t.content.is_empty()).then_some(t.content),
+                tool_calls: serde_json::to_value(&t.tool_calls).ok(),
+                tool_call_id: None,
+            }),
+            "tool" if tools => Some(ChatMessage {
+                role: t.role,
+                content: Some(t.content),
+                tool_calls: None,
+                tool_call_id: t.tool_call_id,
+            }),
+            "system" | "user" | "assistant" => Some(ChatMessage::text(&t.role, t.content)),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Backend for ModesBackend {
     fn modes(&self) -> Vec<String> {
         available(self.resolver.as_ref(), self.mode_list())
@@ -258,6 +282,7 @@ impl Backend for ModesBackend {
         &self,
         messages: Vec<Turn>,
         model: Option<String>,
+        tools: Vec<serde_json::Value>,
         mut sink: crate::server::TextSink,
     ) -> BoxFut<'_, Result<String, ApiError>> {
         let modes = Arc::clone(&self.modes);
@@ -268,24 +293,29 @@ impl Backend for ModesBackend {
         Box::pin(async move {
             let (_answer, name) = detached(move |cancel| {
                 Box::pin(async move {
-                    let msgs: Vec<ChatMessage> = messages
-                        .into_iter()
-                        .filter(|t| matches!(t.role.as_str(), "system" | "user" | "assistant"))
-                        .map(|t| ChatMessage::text(&t.role, t.content))
-                        .collect();
+                    let msgs = chat_messages(messages, !tools.is_empty());
+                    let params = ChatParams {
+                        client_tools: tools,
+                        ..ChatParams::default()
+                    };
                     // The phone left: stop the model instead of writing to nobody.
                     let stop = cancel.clone();
                     modes
                         .chat_stream(
                             &msgs,
                             model.as_ref(),
-                            &ChatParams::default(),
+                            &params,
                             &mut (),
                             &cancel,
                             &mut |piece| {
                                 let piece = match piece {
                                     Piece::Thinking => ChatPiece::Thinking,
                                     Piece::Text(t) => ChatPiece::Text(t.to_owned()),
+                                    Piece::ToolCall(c) => ChatPiece::ToolCall {
+                                        id: c.id.clone(),
+                                        name: c.name.clone(),
+                                        arguments: c.arguments.clone(),
+                                    },
                                 };
                                 if !sink(piece) {
                                     stop.cancel();

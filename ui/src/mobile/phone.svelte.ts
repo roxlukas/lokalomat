@@ -11,11 +11,22 @@ export interface Reuse {
   params: Record<string, unknown>;
 }
 
+import type { RemoteTool } from './mcp';
+
 const PRO_KEY = 'lokalomat.phone.pro';
+const TOOLS_KEY = 'lokalomat.phone.computer-tools';
 
 function readPro(): boolean {
   try {
     return localStorage.getItem(PRO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
   } catch {
     return false;
   }
@@ -43,6 +54,21 @@ class Phone {
   link = $state(0);
   /** Settings to put into a screen; the screen clears it once taken. */
   reuse = $state<Reuse | null>(null);
+  /** MCP tools of a Pro computer (ADR 0051); empty with a free one or none paired. */
+  tools = $state<RemoteTool[]>([]);
+  /** The models may use the computer's tools (the plug button); off until turned on. */
+  #toolsOn = $state(readFlag(TOOLS_KEY));
+  get toolsOn(): boolean {
+    return this.#toolsOn;
+  }
+  set toolsOn(value: boolean) {
+    this.#toolsOn = value;
+    try {
+      localStorage.setItem(TOOLS_KEY, value ? '1' : '0');
+    } catch {
+      /* storage can be blocked */
+    }
+  }
 
   /** Takes the waiting settings when they are for `kind`. */
   take(kind: ReuseKind): Record<string, unknown> | null {

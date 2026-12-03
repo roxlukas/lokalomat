@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import type { Artifact } from './api';
+import type { Artifact } from './artifacts';
 import { fileName, htmlToMarkdown, marker, plainText, plainTurns, segments, toHtml, toMarkdown } from './artifacts';
 
 const md: Artifact = { title: 'Plan dnia', type: 'md', content: '# Plan\n\n- kawa\n- praca' };

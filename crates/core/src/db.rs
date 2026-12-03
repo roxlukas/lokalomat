@@ -247,6 +247,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN draft_n INTEGER;
     ALTER TABLE messages ADD COLUMN draft_accepted INTEGER;
     "#,
+    // Documents the model made in an answer, every version a snapshot (ADR 0051)
+    r#"
+    ALTER TABLE messages ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 #[derive(Debug, thiserror::Error)]

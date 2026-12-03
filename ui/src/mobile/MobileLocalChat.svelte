@@ -6,6 +6,11 @@
   import Cpu from 'phosphor-svelte/lib/CpuIcon';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Globe from 'phosphor-svelte/lib/GlobeIcon';
+  import Plug from 'phosphor-svelte/lib/PlugIcon';
+  import ConsentCard from './ConsentCard.svelte';
+  import { consent } from './consent.svelte';
+  import { callComputerTool, computerTools, mcpSpecs } from './mcp';
+  import { phone } from './phone.svelte';
   import Trash from 'phosphor-svelte/lib/TrashIcon';
   import { getLocale, t } from '../lib/i18n/index.svelte';
   import { readLocal, writeLocal } from '../lib/storage';
@@ -13,7 +18,7 @@
   import { chats } from './chats.svelte';
   import AnswerActions from './AnswerActions.svelte';
   import AnswerBody from './AnswerBody.svelte';
-  import { allArtifacts, focusNote, marker, plainText } from './artifacts';
+  import { allArtifacts, focusNote, marker, plainText } from '../lib/artifacts/artifacts';
   import { RAW_TOOL_CALL, webChars } from './tools';
   import ChatComposer from './ChatComposer.svelte';
   import { follow } from './follow';
@@ -67,6 +72,10 @@
   const current = $derived(installed.find((m) => m.id === chosen) ?? installed[0]);
 
   onMount(refresh);
+  // The computer's MCP tools (ADR 0051), when a Pro computer is paired and reachable.
+  onMount(() => {
+    if (!phone.tools.length) void computerTools().then((tools) => (phone.tools = tools));
+  });
 
   // A download started before this screen opened (it runs on in the background):
   // follow it through the list until it ends.
@@ -193,6 +202,8 @@
         bubble.content += piece;
       };
       const names = chooseTools(params, web);
+      // The computer's MCP tools (Pro, ADR 0051) when the plug button is on; none with a JSON schema.
+      const mcp = phone.toolsOn && !params.json_schema?.trim() ? await computerTools() : [];
       const { cancelled, stats } = await local.generate(
         text,
         history,
@@ -204,6 +215,7 @@
         params,
         {
           names,
+          extraSpecs: mcpSpecs(mcp),
           // The model gets the text of one document, so it can change it with artifact_edit.
           note: names.includes('artifact_edit') ? focusNote(history, focusId) : '',
           onCall: (name) => (phase = name === 'web_fetch' ? 'reading' : 'thinking'),
@@ -219,6 +231,7 @@
               focusId = artifact.id ?? null;
               chats.save();
             },
+            other: (name, args) => callComputerTool(mcp, name, args, (tool, a) => consent.ask(tool, a)),
           },
         },
       );
@@ -240,6 +253,7 @@
   }
 
   function stop() {
+    consent.answer(false);
     void local.cancel().catch(() => undefined);
   }
 
@@ -315,7 +329,8 @@
         {/if}
       {/if}
     {/each}
-    {#if phase === 'loading' || phase === 'thinking' || phase === 'reading'}
+    <ConsentCard />
+    {#if !consent.pending && (phase === 'loading' || phase === 'thinking' || phase === 'reading')}
       <p class="chat-status" role="status">
         <Spinner />{phase === 'loading' ? t('mobile.local.loading') : phase === 'reading' ? t('mobile.local.reading') : t('mobile.local.thinking')}
       </p>
@@ -331,6 +346,18 @@
     onStop={stop}
   >
     {#snippet tools()}
+      {#if phone.tools.length}
+        <button
+          type="button"
+          class="round"
+          aria-pressed={phone.toolsOn}
+          aria-label={t('mobile.computerTools')}
+          title={t('mobile.computerTools')}
+          onclick={() => (phone.toolsOn = !phone.toolsOn)}
+        >
+          <Plug size={24} aria-hidden="true" />
+        </button>
+      {/if}
       <button type="button" class="round" aria-pressed={web} aria-label={t('mobile.local.web')} title={t('mobile.local.web')} onclick={toggleWeb}>
         <Globe size={24} aria-hidden="true" />
       </button>

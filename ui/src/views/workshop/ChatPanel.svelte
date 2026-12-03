@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Send from '@lucide/svelte/icons/send';
+  import Globe from '@lucide/svelte/icons/globe';
   import ChatMessage from '../../lib/components/ChatMessage.svelte';
   import ContextRing from '../../lib/components/ContextRing.svelte';
   import SlotHost from '../../lib/components/SlotHost.svelte';
@@ -65,7 +66,7 @@
         return t('workshop.send');
       },
       submitIcon: Send,
-      belowPrompt,
+      tools,
       get stop() {
         const active = chat.active;
         return active ? { label: t('chat.stop'), run: () => chat.cancel(active.id) } : undefined;
@@ -78,15 +79,23 @@
 {#snippet output()}
   <div class="messages" aria-live="polite">
     {#each chat.messages as m (m.id)}
-      <ChatMessage message={m} onCancel={(id) => chat.cancel(id)} />
+      <ChatMessage message={m} onCancel={(id) => chat.cancel(id)} onOpen={(a) => (chat.focus = a.id ?? null)} />
     {/each}
   </div>
 {/snippet}
 
-{#snippet belowPrompt()}
-  {#if ring}
-    <div class="ctx-row"><ContextRing {ring} expert={settings.value.expert} /></div>
-  {/if}
+{#snippet tools()}
+  <button
+    type="button"
+    class="round"
+    aria-pressed={chat.web}
+    aria-label={t('chat.web')}
+    title={chat.web ? t('chat.webOn') : t('chat.webOff')}
+    onclick={() => chat.setWeb(!chat.web)}
+  >
+    <Globe size={20} aria-hidden="true" />
+  </button>
+  {#if ring}<ContextRing {ring} expert={settings.value.expert} />{/if}
 {/snippet}
 
 {#snippet top()}
@@ -118,11 +127,3 @@
     </p>
   {/if}
 {/snippet}
-
-<style>
-  .ctx-row {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: var(--space-1);
-  }
-</style>

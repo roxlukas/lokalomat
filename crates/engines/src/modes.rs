@@ -422,7 +422,10 @@ impl ModeRunner {
             on_piece(Piece::Text(&tail));
         }
         let answer = strip_think(&out.content);
-        if answer.is_empty() {
+        for call in &out.tool_calls {
+            on_piece(Piece::ToolCall(call));
+        }
+        if answer.is_empty() && out.tool_calls.is_empty() {
             // A thinking model can use the whole answer limit before it answers.
             let detail = if out.finish_reason.as_deref() == Some("length") {
                 "the answer limit was used up before the answer"
@@ -544,6 +547,8 @@ pub enum Piece<'a> {
     Thinking,
     /// A piece of the answer.
     Text(&'a str),
+    /// The model wants a tool of the client (ADR 0051); sent after the text.
+    ToolCall(&'a crate::llama::ToolCall),
 }
 
 /// Hides a leading `<think>…</think>` block of a streamed answer and the

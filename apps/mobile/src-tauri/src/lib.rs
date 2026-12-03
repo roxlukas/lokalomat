@@ -13,7 +13,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use lokalsi_api_gateway::api::{
     DecisionJobRequest, DecisionQuestion, GalleryItem, ImageRequest, Info, JobView, ModelOption,
-    MusicJobRequest, SpeechRequest, Transcription, Turn, Voice,
+    MusicJobRequest, RemoteTool, SpeechRequest, ToolCallResult, Transcription, Turn, Voice,
 };
 use lokalsi_api_gateway::client::{self, ChatChunk, ClientError, Connection, Credentials};
 use lokalsi_api_gateway::pairing::QrPayload;
@@ -281,6 +281,12 @@ pub enum ChatEvent {
     Token {
         text: String,
     },
+    /// The model wants one of the phone's tools (ADR 0051): the page runs it and asks again.
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: String,
+    },
     Done,
     /// `chat_cancel` stopped it.
     Cancelled,
@@ -296,6 +302,7 @@ pub enum ChatEvent {
 async fn chat_stream(
     messages: Vec<Turn>,
     model: Option<String>,
+    tools: Option<Vec<serde_json::Value>>,
     on_event: Channel<ChatEvent>,
     state: State<'_, AppState>,
 ) -> Res<()> {
@@ -320,6 +327,18 @@ async fn chat_stream(
                 pieces += 1;
                 ChatEvent::Token { text }
             }
+            ChatChunk::ToolCall {
+                id,
+                name,
+                arguments,
+            } => {
+                tracing::info!(tool = %name, "the computer's model calls a phone tool");
+                ChatEvent::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                }
+            }
         };
         if tokens.send(event).is_err() {
             // The screen is gone: nobody reads the answer.
@@ -329,7 +348,7 @@ async fn chat_stream(
     let result = tokio::select! {
         // Leaving this branch drops the call, which closes the connection and
         // so stops the model on the computer.
-        r = conn.chat_stream(messages, model.as_deref(), &mut on_text) => Some(r),
+        r = conn.chat_stream(messages, model.as_deref(), tools.unwrap_or_default(), &mut on_text) => Some(r),
         _ = cancel.cancelled() => None,
     };
     let event = match result {
@@ -347,6 +366,26 @@ async fn chat_stream(
     tracing::info!(pieces, "streamed chat ended");
     let _ = on_event.send(event);
     Ok(())
+}
+
+/// MCP tools of the paired computer (Pro, ADR 0051); empty from a free computer.
+#[tauri::command]
+async fn mcp_tools(state: State<'_, AppState>) -> Res<Vec<RemoteTool>> {
+    let tools = state.connection()?.tools().await?;
+    tracing::debug!(tools = tools.len(), "MCP tools of the computer");
+    Ok(tools)
+}
+
+/// Runs one MCP tool on the computer; the page asked for consent first when the tool
+/// has `ask` (ADR 0051).
+#[tauri::command]
+async fn mcp_call(
+    name: String,
+    arguments: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Res<ToolCallResult> {
+    tracing::info!(tool = %name, "MCP tool of the computer called from the phone");
+    Ok(state.connection()?.call_tool(&name, arguments).await?)
 }
 
 /// Stops the answer `chat_stream` is streaming (the computer stops too).
@@ -557,8 +596,8 @@ async fn save_text(file_name: String, content: String, app: tauri::AppHandle) ->
 /// `web_fetch` of the model on the phone (ADR 0050): one public page as text; the page
 /// turns it into Markdown. Local-network addresses are refused in `web::fetch`.
 #[tauri::command]
-async fn web_fetch(url: String) -> Res<lokalsi_phone_models::web::Page> {
-    lokalsi_phone_models::web::fetch(&url).await.map_err(|e| {
+async fn web_fetch(url: String) -> Res<lokalsi_web::Page> {
+    lokalsi_web::fetch(&url).await.map_err(|e| {
         tracing::info!(code = e.code(), "web_fetch refused or failed");
         err(e.code(), e.to_string())
     })
@@ -655,6 +694,8 @@ pub fn run() {
             chat,
             chat_stream,
             chat_cancel,
+            mcp_tools,
+            mcp_call,
             transcribe,
             speak,
             image,

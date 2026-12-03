@@ -39,12 +39,35 @@ pub fn thinking_event() -> String {
     format!("data: {chunk}\n\n")
 }
 
+/// One whole tool call the model asks for (ADR 0051), as an OpenAI `tool_calls` delta.
+pub fn tool_call_event(index: usize, id: &str, name: &str, arguments: &str) -> String {
+    let chunk = json!({
+        "object": "chat.completion.chunk",
+        "choices": [{
+            "index": 0,
+            "delta": { "tool_calls": [{
+                "index": index,
+                "id": id,
+                "type": "function",
+                "function": { "name": name, "arguments": arguments },
+            }] },
+            "finish_reason": null,
+        }],
+    });
+    format!("data: {chunk}\n\n")
+}
+
 /// The last chunk (names the model) and `[DONE]`.
 pub fn finish_event(model: &str) -> String {
+    finish_event_with(model, "stop")
+}
+
+/// [`finish_event`] with its reason: `stop`, or `tool_calls` when the phone must run tools.
+pub fn finish_event_with(model: &str, reason: &str) -> String {
     let chunk = json!({
         "object": "chat.completion.chunk",
         "model": model,
-        "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }],
+        "choices": [{ "index": 0, "delta": {}, "finish_reason": reason }],
     });
     format!("data: {chunk}\n\ndata: [DONE]\n\n")
 }
@@ -62,6 +85,12 @@ pub enum SseItem {
     Text(String),
     /// The model is reasoning before it answers.
     Thinking,
+    /// A whole tool call (ADR 0051).
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: String,
+    },
     /// The model that answered (the last chunk).
     Model(String),
     /// `[DONE]`: the answer is complete.
@@ -119,6 +148,23 @@ fn parse_data(data: &str) -> Vec<SseItem> {
     {
         items.push(SseItem::Text(text.to_owned()));
     }
+    // Our computer sends each call whole, in one chunk.
+    if let Some(calls) = v["choices"][0]["delta"]["tool_calls"].as_array() {
+        for c in calls {
+            let name = c["function"]["name"].as_str().unwrap_or_default();
+            if name.is_empty() {
+                continue;
+            }
+            items.push(SseItem::ToolCall {
+                id: c["id"].as_str().unwrap_or_default().to_owned(),
+                name: name.to_owned(),
+                arguments: c["function"]["arguments"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            });
+        }
+    }
     if let Some(model) = v["model"].as_str().filter(|m| !m.is_empty()) {
         items.push(SseItem::Model(model.to_owned()));
     }
@@ -131,6 +177,33 @@ mod tests {
 
     fn all(parser: &mut SseParser, bytes: &[u8]) -> Vec<SseItem> {
         parser.push(bytes)
+    }
+
+    #[test]
+    fn tool_calls_round_trip() {
+        let mut wire = String::new();
+        wire.push_str(&text_event("Sprawdzam"));
+        wire.push_str(&tool_call_event(
+            0,
+            "c1",
+            "web_fetch",
+            r#"{"url":"https://x.pl"}"#,
+        ));
+        wire.push_str(&finish_event_with("Qwen", "tool_calls"));
+        let items = SseParser::default().push(wire.as_bytes());
+        assert_eq!(
+            items,
+            vec![
+                SseItem::Text("Sprawdzam".into()),
+                SseItem::ToolCall {
+                    id: "c1".into(),
+                    name: "web_fetch".into(),
+                    arguments: r#"{"url":"https://x.pl"}"#.into(),
+                },
+                SseItem::Model("Qwen".into()),
+                SseItem::Done,
+            ]
+        );
     }
 
     #[test]
