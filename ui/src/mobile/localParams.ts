@@ -33,6 +33,8 @@ export interface PhoneParams {
   chat_template: string | null;
   speculative: Speculative | null;
   speculative_lenience: number | null;
+  /** The model may call `artifact_create` (ADR 0049). */
+  artifacts: boolean;
   // Loading the model (a change reloads it).
   backend: PhoneBackend;
   threads: number | null;
@@ -59,6 +61,7 @@ export const AUTO_PHONE_PARAMS: PhoneParams = {
   chat_template: null,
   speculative: null,
   speculative_lenience: null,
+  artifacts: true,
   // CPU: faster and lighter than the GPU on the phone we measured (ADR 0038).
   backend: 'cpu',
   threads: null,

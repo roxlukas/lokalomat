@@ -42,6 +42,14 @@
   --qr-dark: #0f172a;
   --qr-light: #ffffff;
 
+  /* artifact document (ADR 0049): a white page in both themes, like paper */
+  --paper: #ffffff;
+  --paper-text: #1a1a1a;
+  --paper-muted: #52525b;
+  --paper-border: #d4d4d8;
+  --paper-code: #f4f4f5;
+  --paper-link: #6b21a8;
+
   /* motion */
   --dur-fast: 120ms;
   --dur-mid: 200ms;

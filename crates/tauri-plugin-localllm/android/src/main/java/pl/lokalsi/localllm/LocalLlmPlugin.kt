@@ -35,6 +35,7 @@ import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
 import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import com.google.ai.edge.litertlm.SuppressTokensConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.tool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +93,17 @@ class GenerateArgs {
     /** Earlier turns of this chat; the plugin keeps no conversation between calls. */
     var history: Array<HistoryItem> = emptyArray()
     var params: GenerateParams? = null
+
+    /** Tools the model may call (ADR 0049); only "artifact_create" exists. */
+    var tools: Array<String> = emptyArray()
     lateinit var onEvent: Channel
+}
+
+/** "Zapisz jako PDF": the artifact as an HTML page for the system print dialog (ADR 0049). */
+@InvokeArg
+class PrintArgs {
+    lateinit var title: String
+    lateinit var html: String
 }
 
 /**
@@ -379,11 +390,16 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                     "template".takeIf { template != null },
                     "speculative".takeIf { speculative != null },
                 )
-                Logger.info("localllm: generate with ${used.ifEmpty { listOf("model defaults") }.joinToString()}")
+                val tools = if ("artifact_create" in args.tools) listOf(tool(ArtifactTool(channel))) else emptyList()
+                Logger.info(
+                    "localllm: generate with ${used.ifEmpty { listOf("model defaults") }.joinToString()}" +
+                        if (tools.isEmpty()) "" else ", tools"
+                )
                 val conversation = e.createConversation(
                     ConversationConfig(
                         systemInstruction = system,
                         initialMessages = past,
+                        tools = tools,
                         samplerConfig = samplerConfig,
                         enableResponseFormat = schema != null,
                         chatTemplate = template,
@@ -406,7 +422,8 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                         if (message.channels["thought"].isNullOrEmpty().not()) {
                             channel.send(JSObject().apply { put("thought", true) })
                         }
-                        val text = message.toString()
+                        // A tool call is run by the runtime (ArtifactTool), not shown as text.
+                        val text = if (message.toolCalls.isEmpty()) message.toString() else ""
                         if (text.isNotEmpty()) {
                             if (first == 0L) first = SystemClock.elapsedRealtime() - started
                             chunks += 1
@@ -440,6 +457,21 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
             }
         }
         invoke.resolve()
+    }
+
+    /** Opens the system print dialog for an artifact; "Zapisz jako PDF" there makes the file. */
+    @Command
+    fun printPdf(invoke: Invoke) {
+        val args = invoke.parseArgs(PrintArgs::class.java)
+        activity.runOnUiThread {
+            try {
+                ArtifactPrint.print(activity, args.title, args.html)
+                invoke.resolve()
+            } catch (t: Throwable) {
+                Logger.error("localllm: print failed: ${t.javaClass.simpleName}")
+                invoke.reject(t.message ?: t.javaClass.simpleName)
+            }
+        }
     }
 
     @Command

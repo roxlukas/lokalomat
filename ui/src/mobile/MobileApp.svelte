@@ -36,6 +36,7 @@
   import { phone, type Reuse } from './phone.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import PairScreen from './PairScreen.svelte';
+  import { plainTurns } from './artifacts';
   import { source } from './source.svelte';
   import Spinner from './Spinner.svelte';
 
@@ -244,7 +245,7 @@
     await run(async () => {
       try {
         await chatStream(
-          asked,
+          plainTurns(asked),
           chatModel || null,
           (piece) => {
             // The user may have opened another chat meanwhile: the pieces belong to this one.

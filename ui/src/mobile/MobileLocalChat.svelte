@@ -7,11 +7,12 @@
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Trash from 'phosphor-svelte/lib/TrashIcon';
   import { getLocale, t } from '../lib/i18n/index.svelte';
-  import { renderMarkdown } from '../lib/markdown';
   import { readLocal, writeLocal } from '../lib/storage';
   import { describe } from './api';
   import { chats } from './chats.svelte';
   import AnswerActions from './AnswerActions.svelte';
+  import AnswerBody from './AnswerBody.svelte';
+  import { marker, plainText } from './artifacts';
   import ChatComposer from './ChatComposer.svelte';
   import { follow } from './follow';
   import MobileChatBar from './MobileChatBar.svelte';
@@ -182,6 +183,14 @@
         },
         () => (phase = 'thinking'),
         params,
+        (artifact) => {
+          // The document goes with the answer; a marker keeps its place in the text (ADR 0049).
+          const bubble = chats.messages[answer];
+          if (!bubble) return;
+          bubble.artifacts = [...(bubble.artifacts ?? []), artifact];
+          bubble.content += marker(bubble.artifacts.length - 1);
+          chats.save();
+        },
       );
       if (!cancelled) show(filter.finish());
       if (stats) {
@@ -263,11 +272,10 @@
       {#if m.role !== 'assistant' || m.content}
         <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : current.name}</p>
         <div class="msg {m.role}">
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by renderMarkdown (DOMPurify) -->
-          {#if m.role === 'assistant'}{@html renderMarkdown(m.content)}{:else}{m.content}{/if}
+          {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} />{:else}{m.content}{/if}
         </div>
         {#if m.role === 'assistant' && !(busy && i === chats.messages.length - 1)}
-          <AnswerActions answer={m.content} model={current.name} where="phone" seconds={took[i] ?? null} />
+          <AnswerActions answer={plainText(m.content, m.artifacts)} model={current.name} where="phone" seconds={took[i] ?? null} />
         {/if}
       {/if}
     {/each}

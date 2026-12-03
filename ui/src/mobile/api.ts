@@ -32,6 +32,15 @@ export interface Computers {
 export interface Turn {
   role: 'user' | 'assistant' | 'system';
   content: string;
+  /** Documents the model made in this answer (ADR 0049); `content` marks where each one goes. */
+  artifacts?: Artifact[];
+}
+
+/** A document made by the model with `artifact_create` (ADR 0049). */
+export interface Artifact {
+  title: string;
+  type: 'html' | 'md';
+  content: string;
 }
 
 export interface Transcription {
@@ -168,6 +177,8 @@ export const api = {
   /** Opens the system save dialog; false when the user closed it. */
   saveFile: (jobId: number, index: number, fileName: string) =>
     call<boolean>('save_file', { jobId, index, fileName }),
+  /** Saves a text (an artifact, ADR 0049) where the user picks; false when the dialog was closed. */
+  saveText: (fileName: string, content: string) => call<boolean>('save_text', { fileName, content }),
   voices: () => call<RemoteVoice[]>('voices'),
   gallery: (limit: number) => call<GalleryItem[]>('gallery', { limit }),
   galleryThumb: (jobId: number, index: number) => call<FileData>('gallery_thumb', { jobId, index }),

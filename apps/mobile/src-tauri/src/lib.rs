@@ -529,16 +529,38 @@ async fn save_file(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Res<bool> {
+    let reply = state.connection()?.gallery_file(job_id, index).await?;
+    let saved = save_with_dialog(&app, &file_name, &reply.body).await?;
+    if saved {
+        tracing::info!(
+            job_id,
+            bytes = reply.body.len(),
+            "result saved on the phone"
+        );
+    } else {
+        tracing::debug!(job_id, "save cancelled");
+    }
+    Ok(saved)
+}
+
+/// Download of an artifact made by the model on the phone (ADR 0049): the text
+/// goes where the user picks in the system save dialog. `false` when closed.
+#[tauri::command]
+async fn save_text(file_name: String, content: String, app: tauri::AppHandle) -> Res<bool> {
+    let saved = save_with_dialog(&app, &file_name, content.as_bytes()).await?;
+    if saved {
+        tracing::info!(bytes = content.len(), "artifact saved on the phone");
+    }
+    Ok(saved)
+}
+
+/// Asks where to save `name` (system save dialog) and writes `body` there.
+async fn save_with_dialog(app: &tauri::AppHandle, file_name: &str, body: &[u8]) -> Res<bool> {
     use std::io::Write as _;
     use tauri_plugin_dialog::DialogExt as _;
     use tauri_plugin_fs::{FsExt as _, OpenOptions};
 
-    let reply = state.connection()?.gallery_file(job_id, index).await?;
-    let name: String = file_name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        .take(80)
-        .collect();
+    let name = safe_file_name(file_name);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_owned());
     let (tx, rx) = tokio::sync::oneshot::channel();
     let mut dialog = app.dialog().file().set_file_name(&name);
@@ -549,7 +571,6 @@ async fn save_file(
         let _ = tx.send(path);
     });
     let Some(path) = rx.await.ok().flatten() else {
-        tracing::debug!(job_id, "save cancelled");
         return Ok(false);
     };
     let mut opts = OpenOptions::new();
@@ -557,17 +578,20 @@ async fn save_file(
     let written = app
         .fs()
         .open(path, opts)
-        .and_then(|mut f| f.write_all(&reply.body));
+        .and_then(|mut f| f.write_all(body));
     if let Err(e) = written {
-        tracing::warn!(job_id, error = %e, "cannot save a result");
+        tracing::warn!(error = %e, "cannot save a file");
         return Err(err("save_failed", e.to_string()));
     }
-    tracing::info!(
-        job_id,
-        bytes = reply.body.len(),
-        "result saved on the phone"
-    );
     Ok(true)
+}
+
+/// Letters, digits, `-`, `_` and `.` only, at most 80 characters.
+fn safe_file_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .take(80)
+        .collect()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -632,6 +656,7 @@ pub fn run() {
             job,
             cancel_job,
             save_file,
+            save_text,
             voices,
             gallery,
             gallery_thumb,
