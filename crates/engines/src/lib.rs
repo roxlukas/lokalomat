@@ -3,6 +3,7 @@
 //! stable-diffusion.cpp, the Python workers) are in `lokalsi-engines-media`
 //! (Pro edition, ADR 0035).
 
+pub mod builtin;
 pub mod cli;
 pub mod install;
 pub mod llama;

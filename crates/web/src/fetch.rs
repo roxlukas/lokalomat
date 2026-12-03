@@ -1,7 +1,4 @@
-//! `web_fetch` for the model on the phone (ADR 0050): one page over HTTP(S), as text.
-//!
-//! The page turns the HTML into Markdown and cuts it to the model's context. Here only
-//! the safety rules live: http and https only, no addresses on the phone itself or in
+//! One page over HTTP(S), as text (ADR 0050, 0051). The safety rules live here: http and https only, no addresses on the phone itself or in
 //! the local network (a model reading a hostile page must not reach the router or the
 //! computer), a size limit and a time limit. URLs and page texts are never logged.
 
@@ -11,8 +8,6 @@ use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use serde::Serialize;
-
-use crate::download::USER_AGENT;
 
 /// The most bytes read from one page; the rest is dropped (`truncated`).
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
@@ -133,6 +128,22 @@ fn check_url(url: &reqwest::Url) -> Result<(), WebError> {
     Ok(())
 }
 
+/// TLS with the `ring` provider and the bundled Mozilla roots: no OpenSSL (not buildable
+/// for Android) and no platform verifier (which needs Android JNI set-up).
+fn tls_config() -> rustls::ClientConfig {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    config
+}
+
 fn client() -> reqwest::Client {
     let policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 5 {
@@ -144,8 +155,8 @@ fn client() -> reqwest::Client {
         }
     });
     reqwest::Client::builder()
-        .use_preconfigured_tls(crate::download::tls_config())
-        .user_agent(USER_AGENT)
+        .use_preconfigured_tls(tls_config())
+        .user_agent(concat!("Lokalomat/", env!("CARGO_PKG_VERSION")))
         .dns_resolver(Arc::new(PublicOnly))
         .redirect(policy)
         .connect_timeout(Duration::from_secs(10))
@@ -289,7 +300,7 @@ mod tests {
 
 #[cfg(test)]
 mod live {
-    /// `cargo test -p lokalsi-phone-models web_live -- --ignored`: a real page over HTTPS.
+    /// `cargo test -p lokalsi-web web_live -- --ignored`: a real page over HTTPS.
     #[tokio::test]
     #[ignore]
     async fn web_live_reads_a_page() {

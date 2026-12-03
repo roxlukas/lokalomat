@@ -10,14 +10,20 @@
   import Stop from 'phosphor-svelte/lib/StopIcon';
   import Gear from 'phosphor-svelte/lib/GearSixIcon';
   import WifiHigh from 'phosphor-svelte/lib/WifiHighIcon';
+  import Globe from 'phosphor-svelte/lib/GlobeIcon';
+  import Plug from 'phosphor-svelte/lib/PlugIcon';
+  import ConsentCard from './ConsentCard.svelte';
+  import { consent } from './consent.svelte';
+  import { callComputerTool, computerTools, forgetComputerTools, mcpOpenAi } from './mcp';
   import WifiSlash from 'phosphor-svelte/lib/WifiSlashIcon';
   import Copy from 'phosphor-svelte/lib/CopyIcon';
   import BrandMark from '../lib/components/BrandMark.svelte';
   import { t } from '../lib/i18n/index.svelte';
-  import { renderMarkdown } from '../lib/markdown';
   import { clock, encodeWav, toMono } from '../lib/media';
   import { readLocal, writeLocal } from '../lib/storage';
-  import { chatCancel, chatStream } from './chat';
+  import { chatCancel, chatWithTools, type WireTurn } from './chat';
+  import AnswerBody from './AnswerBody.svelte';
+  import { openAiTools, runTool, type ToolName } from './tools';
   import { api, describe, isOffline, toBase64, type Computers, type MobileStatus, type Transcription, type Turn } from './api';
   import { chats } from './chats.svelte';
   import AnswerActions from './AnswerActions.svelte';
@@ -36,10 +42,11 @@
   import { phone, type Reuse } from './phone.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import PairScreen from './PairScreen.svelte';
-  import { plainTurns } from './artifacts';
+  import { allArtifacts, focusNote, marker, plainText, plainTurns, type Artifact } from '../lib/artifacts/artifacts';
   import { source } from './source.svelte';
   import Spinner from './Spinner.svelte';
 
+  const WEB_KEY = 'lokalsi.mobile.web';
   const TABS = ['chat', 'record', 'voice', 'image', 'music', 'decision', 'gallery'] as const;
   type Tab = (typeof TABS)[number];
   const ICONS = { chat: ChatCircle, record: Microphone, voice: SpeakerHigh, image: PaintBrush, music: MusicNotes, decision: Scales, gallery: SquaresFour };
@@ -62,6 +69,13 @@
   let answering = $state(false);
   /** The model reasons before it answers (says so until the first piece). */
   let thinking = $state(false);
+  /** A tool of the phone runs for the computer's model (ADR 0051): `web_fetch` reads a page. */
+  let toolRunning = $state<string | null>(null);
+  /** The globe button: the computer's model may read web pages through the phone (ADR 0051). */
+  let web = $state(readLocal<boolean>(WEB_KEY, false) === true);
+  /** The document the user opened last: the model gets its text for edits. */
+  let focusId = $state<number | null>(null);
+  const everyArtifact = $derived(allArtifacts(chats.messages));
   // record
   let recorder: MediaRecorder | null = null;
   let recording = $state(false);
@@ -119,7 +133,11 @@
       phone.free = info.free === true;
       if (!visible(tab) || locked(tab)) tab = 'chat';
       if (online === false) error = '';
-      if (online !== true) phone.link++;
+      if (online !== true) {
+        phone.link++;
+        forgetComputerTools();
+        void computerTools().then((tools) => (phone.tools = tools));
+      }
       online = true;
     } catch (e) {
       if (isOffline(e)) online = false;
@@ -210,6 +228,8 @@
 
   /** A computer was forgotten in the settings: reload what depends on it. */
   async function computersChanged() {
+    phone.tools = [];
+    forgetComputerTools();
     status = await api.status();
     await refreshComputers();
     chats.startNew();
@@ -242,18 +262,43 @@
     // The answer's bubble is empty until the first piece arrives.
     chats.messages = [...asked, { role: 'assistant', content: '' }];
     const answer = asked.length;
+    const names: ToolName[] = ['artifact_create', 'artifact_edit', ...(web ? (['web_fetch'] as const) : [])];
+    // The computer's MCP tools (Pro, ADR 0051) when the plug button is on.
+    const mcp = phone.toolsOn ? await computerTools() : [];
+    const note = focusNote(asked, focusId);
+    const wire: WireTurn[] = [...(note ? [{ role: 'system' as const, content: note }] : []), ...plainTurns(asked)];
     await run(async () => {
       try {
-        await chatStream(
-          plainTurns(asked),
+        await chatWithTools(
+          wire,
           chatModel || null,
           (piece) => {
             // The user may have opened another chat meanwhile: the pieces belong to this one.
             if (chats.currentId !== id) return;
+            toolRunning = null;
             const bubble = chats.messages[answer];
             if (bubble) bubble.content += piece;
           },
           () => (thinking = true),
+          {
+            tools: [...openAiTools(names), ...mcpOpenAi(mcp)],
+            onCall: (name) => (toolRunning = name),
+            run: (call) =>
+              runTool(call.name, call.arguments, {
+                turns: () => $state.snapshot(chats.messages),
+                addArtifact: (artifact: Artifact) => {
+                  // The document goes with the answer; a marker keeps its place (ADR 0049).
+                  if (chats.currentId !== id) return;
+                  const bubble = chats.messages[answer];
+                  if (!bubble) return;
+                  bubble.artifacts = [...(bubble.artifacts ?? []), artifact];
+                  bubble.content += marker(bubble.artifacts.length - 1);
+                  focusId = artifact.id ?? null;
+                  chats.save();
+                },
+                other: (name, args) => callComputerTool(mcp, name, args, (tool, a) => consent.ask(tool, a)),
+              }),
+          },
         );
       } finally {
         if (chats.currentId === id) {
@@ -263,11 +308,18 @@
         }
         answering = false;
         thinking = false;
+        toolRunning = null;
       }
     });
   }
 
+  function toggleWeb() {
+    web = !web;
+    writeLocal(WEB_KEY, web);
+  }
+
   function stopChat() {
+    consent.answer(false);
     void chatCancel().catch(() => undefined);
   }
 
@@ -445,14 +497,16 @@
             {#if m.role !== 'assistant' || m.content}
               <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : (status.computer_name ?? t('mobile.pair.computer'))}</p>
               <div class="msg {m.role}">
-                <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by renderMarkdown (DOMPurify) -->
-                {#if m.role === 'assistant'}{@html renderMarkdown(m.content)}{:else}{m.content}{/if}
+                {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{m.content}{/if}
               </div>
-              {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<AnswerActions answer={m.content} where={status.computer_name ?? 'computer'} />{/if}
+              {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<AnswerActions answer={plainText(m.content, m.artifacts)} where={status.computer_name ?? 'computer'} />{/if}
             {/if}
           {/each}
-          {#if answering && !chats.messages[chats.messages.length - 1]?.content}
-            <p class="chat-status" role="status"><Spinner />{thinking ? t('mobile.thinking') : t('mobile.working')}</p>
+          <ConsentCard />
+          {#if answering && !consent.pending && (toolRunning || !chats.messages[chats.messages.length - 1]?.content)}
+            <p class="chat-status" role="status">
+              <Spinner />{toolRunning === 'web_fetch' ? t('mobile.local.reading') : thinking || toolRunning ? t('mobile.thinking') : t('mobile.working')}
+            </p>
           {/if}
         </div>
         <ChatComposer
@@ -462,7 +516,25 @@
           stopLabel={t('mobile.chat.stop')}
           onSend={() => void send()}
           onStop={stopChat}
-        />
+        >
+          {#snippet tools()}
+            {#if phone.tools.length}
+              <button
+                type="button"
+                class="round"
+                aria-pressed={phone.toolsOn}
+                aria-label={t('mobile.computerTools')}
+                title={t('mobile.computerTools')}
+                onclick={() => (phone.toolsOn = !phone.toolsOn)}
+              >
+                <Plug size={24} aria-hidden="true" />
+              </button>
+            {/if}
+            <button type="button" class="round" aria-pressed={web} aria-label={t('mobile.local.web')} title={t('mobile.local.web')} onclick={toggleWeb}>
+              <Globe size={24} aria-hidden="true" />
+            </button>
+          {/snippet}
+        </ChatComposer>
       {:else if tab === 'record'}
         <div class="panel">
           <ModelPicker mode="stt" bind:value={sttModel} />

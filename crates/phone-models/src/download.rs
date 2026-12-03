@@ -57,7 +57,7 @@ pub struct Progress {
 
 /// TLS with the `ring` provider and the bundled Mozilla roots: no OpenSSL and no
 /// platform verifier (which needs Android JNI set-up).
-pub(crate) fn tls_config() -> rustls::ClientConfig {
+fn tls_config() -> rustls::ClientConfig {
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };

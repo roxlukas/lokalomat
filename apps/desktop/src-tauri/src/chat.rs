@@ -298,6 +298,7 @@ pub fn chat_send(
     text: String,
     model_id: Option<String>,
     variant_id: Option<String>,
+    tools: Option<lokalsi_engines::builtin::BuiltinTools>,
     state: State<'_, AppState>,
 ) -> Res<ChatSent> {
     let text = text.trim().to_owned();
@@ -339,9 +340,15 @@ pub fn chat_send(
         .map_err(db_err)?;
     let service = llm(&state);
     let id = assistant.id;
-    tauri::async_runtime::spawn(
-        async move { service.run_chat(id, model, ChatParams::default()).await },
-    );
+    // Built-in tools (ADR 0051): documents unless turned off, the web with the globe on.
+    let params = ChatParams {
+        builtin: tools.unwrap_or(lokalsi_engines::builtin::BuiltinTools {
+            artifacts: true,
+            ..Default::default()
+        }),
+        ..ChatParams::default()
+    };
+    tauri::async_runtime::spawn(async move { service.run_chat(id, model, params).await });
     let session = chats
         .session(session.id)
         .map_err(db_err)?
@@ -594,4 +601,31 @@ pub fn has_chat_model(state: &AppState) -> bool {
 pub fn ensure_engines(app: AppHandle) {
     tracing::debug!(command = "ensure_engines");
     ensure_chat_engine(&app);
+}
+
+/// Download of an artifact (ADR 0051): the text goes where the user picks in the save
+/// dialog. `false` when the dialog was closed.
+#[tauri::command]
+pub async fn save_text(file_name: String, content: String, app: AppHandle) -> Res<bool> {
+    use tauri_plugin_dialog::DialogExt as _;
+    let name: String = file_name
+        .chars()
+        .filter(|c| {
+            !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()
+        })
+        .take(120)
+        .collect();
+    let dialog = app.dialog().file().set_file_name(name.trim());
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(db_err)?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        tracing::debug!("artifact save cancelled");
+        return Ok(false);
+    };
+    tokio::fs::write(&path, content.as_bytes())
+        .await
+        .map_err(|e| CmdError::new("save_failed", e.to_string()))?;
+    tracing::info!(bytes = content.len(), "artifact saved");
+    Ok(true)
 }

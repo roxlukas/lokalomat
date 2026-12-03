@@ -5,8 +5,32 @@
  * shows a chip there that opens the document on the full screen. Artifacts stay with
  * the chat on the phone only.
  */
-import { renderMarkdown } from '../lib/markdown';
-import type { Artifact, Turn } from './api';
+import { renderMarkdown } from '../markdown';
+
+/** One version of a document the model made (ADR 0049–0051). */
+export interface Artifact {
+  title: string;
+  type: 'html' | 'md';
+  content: string;
+  /** Number of the document in its chat; versions of one document share it. */
+  id?: number;
+  /** 1 when made, +1 with each `artifact_edit`. */
+  version?: number;
+}
+
+/** A chat turn as far as documents go (the phone's `Turn`, the computer's message). */
+export interface Turn {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  artifacts?: Artifact[];
+}
+
+/** How the viewer saves files on this device; without them, a browser download / print. */
+export interface ArtifactActions {
+  saveText?: (fileName: string, text: string) => Promise<boolean>;
+  printPdf?: (title: string, html: string) => Promise<void>;
+  describe?: (e: unknown) => string;
+}
 
 export type ArtifactFormat = 'html' | 'md' | 'pdf';
 
@@ -356,4 +380,10 @@ function wrap(text: string, mark: string): string {
 
 function collapse(text: string): string {
   return text.replace(/\s+/g, ' ');
+}
+
+/** All versions of `a`'s document in `all`, oldest first; empty without an id. */
+export function versionsOf(all: Artifact[], a: Artifact): Artifact[] {
+  if (!a.id) return [];
+  return all.filter((x) => x.id === a.id).sort((x, y) => (x.version ?? 1) - (y.version ?? 1));
 }

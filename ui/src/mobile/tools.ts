@@ -5,7 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import type { Artifact, Turn } from './api';
-import { findArtifact, htmlToMarkdown, latestArtifacts, nextArtifactId, replaceOnce } from './artifacts';
+import { findArtifact, htmlToMarkdown, latestArtifacts, nextArtifactId, replaceOnce } from '../lib/artifacts/artifacts';
 
 export type ToolName = 'artifact_create' | 'artifact_edit' | 'web_fetch';
 
@@ -77,6 +77,11 @@ export function toolSpecs(names: ToolName[]): string[] {
   return names.map((n) => JSON.stringify(SPECS[n]));
 }
 
+/** The same tools as OpenAI `tools`, for the computer's model (ADR 0051). */
+export function openAiTools(names: ToolName[]): object[] {
+  return names.map((n) => ({ type: 'function', function: SPECS[n] }));
+}
+
 /** One page from the phone's `web_fetch` command (`crates/phone-models/src/web.rs`). */
 export interface WebPage {
   url: string;
@@ -94,6 +99,8 @@ export interface ToolContext {
   webChars?: number;
   /** Reads a page; the app's `web_fetch` command by default. */
   fetchPage?: (url: string) => Promise<WebPage>;
+  /** Any other tool: the computer's MCP tools through the proxy (ADR 0051). */
+  other?: (name: string, args: string) => Promise<Result>;
 }
 
 type Result = Record<string, unknown>;
@@ -117,7 +124,7 @@ export async function runTool(name: string, args: string, ctx: ToolContext): Pro
       case 'web_fetch':
         return await fetchTool(p, ctx);
       default:
-        return { error: `no tool named ${name}` };
+        return ctx.other ? await ctx.other(name, args) : { error: `no tool named ${name}` };
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String((e as { message?: unknown })?.message ?? e) };

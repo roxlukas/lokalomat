@@ -7,4 +7,3 @@
 pub mod catalog;
 pub mod download;
 pub mod storage;
-pub mod web;

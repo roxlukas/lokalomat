@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { Artifact, Turn } from './api';
-import { allArtifacts, findArtifact, focusNote, label, replaceOnce } from './artifacts';
+import { allArtifacts, findArtifact, focusNote, label, replaceOnce } from '../lib/artifacts/artifacts';
 import { chooseTools } from './local';
 import { AUTO_PHONE_PARAMS } from './localParams';
 import { documentType, pageToMarkdown, runTool, toolSpecs, webChars, type ToolContext, type WebPage } from './tools';

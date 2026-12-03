@@ -9,6 +9,7 @@ members = [
     "apps/mobile/src-tauri",
     "crates/tauri-plugin-localllm",
     "crates/phone-models",
+    "crates/web",
     "tools/catalog-sync",
 ]
 
@@ -25,6 +26,7 @@ lokalsi-core = { path = "crates/core" }
 lokalsi-engines = { path = "crates/engines" }
 lokalsi-hwprobe = { path = "crates/hwprobe" }
 lokalsi-phone-models = { path = "crates/phone-models" }
+lokalsi-web = { path = "crates/web" }
 lokalsi-api-gateway = { path = "crates/api-gateway", default-features = false }
 
 serde = { version = "1.0.229", features = ["derive"] }

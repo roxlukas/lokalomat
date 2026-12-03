@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use http_body_util::Full;
 use hyper::body::Bytes;
-use lokalsi_api_gateway::api::{DecisionJobRequest, JobView, ModelOption, Turn};
+use lokalsi_api_gateway::api::{DecisionJobRequest, JobView, ModelOption, Turn, TurnToolCall};
 use lokalsi_api_gateway::client::{self, ChatChunk, ClientError, Connection};
 use lokalsi_api_gateway::keys::MemoryKeyStore;
 use lokalsi_api_gateway::pairing::{DeviceIdentity, QrPayload};
@@ -32,6 +32,8 @@ enum Script {
     Endless,
     /// Cannot stream: the default `chat_stream` sends the whole answer.
     WholeOnly,
+    /// Asks for the phone's tool when the phone sent tools (ADR 0051).
+    Tools,
 }
 
 struct Fake {
@@ -69,6 +71,7 @@ impl Backend for Fake {
         &self,
         messages: Vec<Turn>,
         model: Option<String>,
+        tools: Vec<serde_json::Value>,
         mut sink: TextSink,
     ) -> BoxFut<'_, Result<String, ApiError>> {
         let script = self.script;
@@ -91,6 +94,23 @@ impl Backend for Fake {
                     sink(ChatPiece::Thinking);
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     sink(ChatPiece::Text("Odpowiedź".into()));
+                    Ok("Fake".into())
+                }
+                Script::Tools => {
+                    let name = tools[0]["function"]["name"]
+                        .as_str()
+                        .unwrap_or("?")
+                        .to_owned();
+                    let answered = messages.iter().any(|t| t.role == "tool");
+                    if answered {
+                        sink(ChatPiece::Text("Gotowe".into()));
+                    } else {
+                        sink(ChatPiece::ToolCall {
+                            id: "c1".into(),
+                            name,
+                            arguments: r#"{"url":"https://x.pl"}"#.into(),
+                        });
+                    }
                     Ok("Fake".into())
                 }
                 Script::FailEarly => Err(ApiError::new(409, "no_model", "")),
@@ -172,16 +192,13 @@ async fn paired(script: Script) -> (Gateway, Connection, Arc<AtomicBool>) {
 }
 
 fn user(text: &str) -> Vec<Turn> {
-    vec![Turn {
-        role: "user".into(),
-        content: text.into(),
-    }]
+    vec![Turn::text("user", text)]
 }
 
 async fn stream_chunks(conn: &Connection) -> (Vec<ChatChunk>, Result<(), ClientError>) {
     let mut chunks = Vec::new();
     let result = conn
-        .chat_stream(user("hej"), None, &mut |c| chunks.push(c))
+        .chat_stream(user("hej"), None, Vec::new(), &mut |c| chunks.push(c))
         .await;
     (chunks, result)
 }
@@ -193,7 +210,7 @@ async fn stream(conn: &Connection) -> (Vec<String>, Result<(), ClientError>) {
         .into_iter()
         .filter_map(|c| match c {
             ChatChunk::Text(t) => Some(t),
-            ChatChunk::Thinking => None,
+            ChatChunk::Thinking | ChatChunk::ToolCall { .. } => None,
         })
         .collect();
     (text, result)
@@ -210,6 +227,55 @@ async fn the_answer_arrives_piece_by_piece() {
         conn.chat(user("hej"), None).await.unwrap(),
         "Cześć, świecie"
     );
+}
+
+#[tokio::test]
+async fn a_computer_without_the_tool_proxy_has_no_tools() {
+    let (_gateway, conn, _) = paired(Script::Pieces).await;
+    assert!(conn.tools().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn tools_go_both_ways() {
+    let (_gateway, conn, _) = paired(Script::Tools).await;
+    let tools = vec![serde_json::json!({
+        "type": "function",
+        "function": { "name": "web_fetch", "description": "", "parameters": {} },
+    })];
+    let mut chunks = Vec::new();
+    conn.chat_stream(user("hej"), None, tools.clone(), &mut |c| chunks.push(c))
+        .await
+        .unwrap();
+    assert_eq!(
+        chunks,
+        [ChatChunk::ToolCall {
+            id: "c1".into(),
+            name: "web_fetch".into(),
+            arguments: r#"{"url":"https://x.pl"}"#.into(),
+        }]
+    );
+    // The phone ran the tool and sends its result back.
+    let mut turns = user("hej");
+    turns.push(Turn {
+        role: "assistant".into(),
+        tool_calls: vec![TurnToolCall::new(
+            "c1",
+            "web_fetch",
+            r#"{"url":"https://x.pl"}"#,
+        )],
+        ..Turn::default()
+    });
+    turns.push(Turn {
+        role: "tool".into(),
+        content: "{}".into(),
+        tool_call_id: Some("c1".into()),
+        ..Turn::default()
+    });
+    let mut chunks = Vec::new();
+    conn.chat_stream(turns, None, tools, &mut |c| chunks.push(c))
+        .await
+        .unwrap();
+    assert_eq!(chunks, [ChatChunk::Text("Gotowe".into())]);
 }
 
 #[tokio::test]
@@ -262,7 +328,7 @@ async fn dropping_the_call_stops_the_answer_on_the_computer() {
     // The phone presses stop: the call is dropped after a few pieces.
     let _ = tokio::time::timeout(
         Duration::from_millis(300),
-        conn.chat_stream(user("hej"), None, &mut |_| seen += 1),
+        conn.chat_stream(user("hej"), None, Vec::new(), &mut |_| seen += 1),
     )
     .await;
     assert!(seen > 0, "nothing arrived before stop");

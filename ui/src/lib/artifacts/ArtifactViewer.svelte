@@ -6,18 +6,21 @@
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Eye from 'phosphor-svelte/lib/EyeIcon';
   import X from 'phosphor-svelte/lib/XIcon';
-  import { t } from '../lib/i18n/index.svelte';
-  import { renderMarkdown } from '../lib/markdown';
-  import { api, describe, inApp, type Artifact } from './api';
-  import { fileName, toHtml, toMarkdown, type ArtifactFormat } from './artifacts';
-  import { local } from './local';
+  import { t } from '../i18n/index.svelte';
+  import { renderMarkdown } from '../markdown';
+  import { fileName, toHtml, toMarkdown, type Artifact, type ArtifactActions, type ArtifactFormat } from './artifacts';
 
   /**
    * An artifact on the full screen (ADR 0049). Markdown is a white document page;
    * HTML is shown as the page it is, in a sandbox without scripts (model output is untrusted).
    * `versions` (oldest first) are all versions of the document: arrows step through them (ADR 0050).
    */
-  let { artifact, versions = [], onClose }: { artifact: Artifact; versions?: Artifact[]; onClose: () => void } = $props();
+  let {
+    artifact,
+    versions = [],
+    actions = {},
+    onClose,
+  }: { artifact: Artifact; versions?: Artifact[]; actions?: ArtifactActions; onClose: () => void } = $props();
 
   /** The version picked with the arrows; null = the one whose chip was tapped. */
   let picked = $state<number | null>(null);
@@ -49,23 +52,44 @@
     note = '';
     try {
       if (format === 'pdf') {
-        if (!inApp) return window.print();
-        await local.printPdf(shown.title, toHtml(shown));
+        await (actions.printPdf ?? printInPage)(shown.title, toHtml(shown));
         return;
       }
       const text = format === 'html' ? toHtml(shown) : toMarkdown(shown);
       const name = fileName(shown, format);
-      if (!inApp) {
+      if (!actions.saveText) {
         const url = URL.createObjectURL(new Blob([text], { type: format === 'html' ? 'text/html' : 'text/markdown' }));
         const a = Object.assign(document.createElement('a'), { href: url, download: name });
         a.click();
         URL.revokeObjectURL(url);
         return;
       }
-      if (await api.saveText(name, text)) note = t('jobs.saved');
+      if (await actions.saveText(name, text)) note = t('jobs.saved');
     } catch (e) {
-      note = describe(e);
+      note = actions.describe ? actions.describe(e) : String(e);
     }
+  }
+
+  /**
+   * PDF without a native print path (the computer, a browser): the page in a hidden,
+   * script-less frame and the webview's print dialog, where "Save as PDF" makes the file.
+   */
+  function printInPage(title: string, html: string): Promise<void> {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-modals allow-same-origin');
+    frame.title = title;
+    frame.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0';
+    frame.srcdoc = html;
+    return new Promise((resolve) => {
+      frame.onload = () => {
+        frame.contentWindow?.print();
+        setTimeout(() => {
+          frame.remove();
+          resolve();
+        }, 1000);
+      };
+      document.body.appendChild(frame);
+    });
   }
 </script>
 

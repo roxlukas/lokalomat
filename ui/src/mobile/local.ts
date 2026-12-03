@@ -4,7 +4,7 @@
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { inApp, type MobileError, type Turn } from './api';
-import { plainTurns } from './artifacts';
+import { plainTurns } from '../lib/artifacts/artifacts';
 import { runTool, toolSpecs, type ToolContext, type ToolName } from './tools';
 import { AUTO_PHONE_PARAMS, toWire, type ModelFacts, type PhoneParams } from './localParams';
 
@@ -71,6 +71,8 @@ export interface AnswerTools {
   onCall?: (name: string) => void;
   /** Added after the system prompt, e.g. the text of the document to edit. */
   note?: string;
+  /** More tool descriptions (the computer's MCP tools, ADR 0051); `context.other` runs them. */
+  extraSpecs?: string[];
 }
 
 /**
@@ -202,7 +204,7 @@ export const local = {
       };
       const past = plainTurns(history.filter((h) => h.role === 'user' || h.role === 'assistant'));
       const system = [params.system_prompt?.trim(), tools?.note?.trim()].filter(Boolean).join('\n\n') || null;
-      const specs = toolSpecs(tools?.names ?? []);
+      const specs = [...toolSpecs(tools?.names ?? []), ...(tools?.extraSpecs ?? [])];
       plugin('generate', { prompt, system, history: past, params: toWire(params), tools: specs, onEvent: channel }).catch((e) =>
         reject(fail('local_failed', e)),
       );

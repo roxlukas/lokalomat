@@ -15,7 +15,7 @@ use tokio::net::TcpStream;
 use crate::api::{
     ChatRequest, ChatResponse, DecisionJobRequest, ErrorBody, GalleryItem, ImageRequest,
     ImageResponse, Info, JobView, ModelOption, MusicJobRequest, PairRequest, PairResponse,
-    SpeechRequest, Transcription, Turn, Voice, bearer,
+    RemoteTool, SpeechRequest, ToolCallRequest, ToolCallResult, Transcription, Turn, Voice, bearer,
 };
 use crate::pairing::{
     CONFIRM_TTL_SECS, DeviceIdentity, QrPayload, b64, comparison_code, signed_message, unb64,
@@ -111,6 +111,12 @@ pub enum ChatChunk {
     /// The model reasons before it answers.
     Thinking,
     Text(String),
+    /// The model wants one of the phone's tools (ADR 0051); comes after the text.
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: String,
+    },
 }
 
 /// How long a streamed answer may stay silent between two pieces.
@@ -376,6 +382,35 @@ impl Connection {
         .await
     }
 
+    /// MCP tools of a Pro computer (ADR 0051); none from a free or an older computer.
+    pub async fn tools(&self) -> Result<Vec<RemoteTool>, ClientError> {
+        match self
+            .json("GET", "/v1/tools", None::<&()>, CONNECT_TIMEOUT * 4)
+            .await
+        {
+            Err(ClientError::Api { status: 404, .. }) => Ok(Vec::new()),
+            other => other,
+        }
+    }
+
+    /// Runs one MCP tool of the computer (ADR 0051). Consent was asked on the phone.
+    pub async fn call_tool(
+        &self,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> Result<ToolCallResult, ClientError> {
+        self.json(
+            "POST",
+            "/v1/tools/call",
+            Some(&ToolCallRequest {
+                name: name.to_owned(),
+                arguments,
+            }),
+            JOB_TIMEOUT,
+        )
+        .await
+    }
+
     /// `model`: a [`ModelOption::id`]; `None` = the computer's default.
     pub async fn chat(
         &self,
@@ -390,6 +425,7 @@ impl Connection {
                     messages,
                     model: model.map(str::to_owned),
                     stream: false,
+                    tools: Vec::new(),
                 }),
                 JOB_TIMEOUT,
             )
@@ -401,16 +437,21 @@ impl Connection {
     /// while the computer writes it (ADR 0046). A computer that cannot stream
     /// answers in one piece, so this works with every version. Dropping the
     /// future closes the connection, which stops the model on the computer.
+    ///
+    /// `tools`: OpenAI tools the phone runs itself (ADR 0051); the model's calls come as
+    /// [`ChatChunk::ToolCall`]. An older computer ignores them.
     pub async fn chat_stream(
         &self,
         messages: Vec<Turn>,
         model: Option<&str>,
+        tools: Vec<serde_json::Value>,
         on_chunk: &mut (dyn FnMut(ChatChunk) + Send),
     ) -> Result<(), ClientError> {
         let body = serde_json::to_vec(&ChatRequest {
             messages,
             model: model.map(str::to_owned),
             stream: true,
+            tools,
         })
         .map_err(|e| ClientError::Decode(e.to_string()))?;
         let (mut sender, conn) = self.open().await?;
@@ -463,6 +504,15 @@ impl Connection {
                 match item {
                     crate::sse::SseItem::Text(text) => on_chunk(ChatChunk::Text(text)),
                     crate::sse::SseItem::Thinking => on_chunk(ChatChunk::Thinking),
+                    crate::sse::SseItem::ToolCall {
+                        id,
+                        name,
+                        arguments,
+                    } => on_chunk(ChatChunk::ToolCall {
+                        id,
+                        name,
+                        arguments,
+                    }),
                     crate::sse::SseItem::Model(_) => {}
                     crate::sse::SseItem::Done => return Ok(()),
                     crate::sse::SseItem::Error { code, detail } => {
