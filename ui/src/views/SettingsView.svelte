@@ -7,7 +7,8 @@
   import { getLocale, LOCALES, t, type Locale } from '../lib/i18n/index.svelte';
   import { errorMessage, inTauri, ipc, type AppInfo, type AppSettings, type LogMode, type SendKey, type Theme } from '../lib/ipc';
   import { settings } from '../lib/settings.svelte';
-  import { diagnosticsFileName, formatBytes } from '../lib/format';
+  import { diagnosticsFileName, formatBytes, formatMb } from '../lib/format';
+  import { hardware } from '../lib/stores.svelte';
   import { logToApp } from '../lib/errors';
   import { openExternal } from '../lib/external';
   import LibrarySettings from './settings/LibrarySettings.svelte';
@@ -253,6 +254,11 @@
       {t('app.name')} · {t('settings.version')}
       {info?.version ?? ''}{#if info} · {info.os}/{info.arch} · CPU × {info.cpu_logical_cores}{/if}
     </p>
+    {#each hardware.view?.profile?.gpus ?? [] as gpu, i (i)}
+      <p class="muted">
+        {t('settings.aboutInfo.gpu')}: {gpu.name} · {gpu.unified ? t('settings.aboutInfo.vramShared', { size: formatMb(gpu.vram_mb, getLocale()) }) : t('settings.aboutInfo.vram', { size: formatMb(gpu.vram_mb, getLocale()) })}
+      </p>
+    {/each}
     <div class="updates">
       <label class="check">
         <input type="checkbox" checked={settings.value.update_check} onchange={(e) => change({ update_check: e.currentTarget.checked })} />

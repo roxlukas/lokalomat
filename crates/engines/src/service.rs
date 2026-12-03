@@ -1615,7 +1615,11 @@ impl EngineService {
                 tracing::warn!(error = %e, message_id, "cannot save draft statistics");
             }
         }
-        let ctx_size = self.lock().loaded.as_ref().map(|l| l.ctx);
+        let (ctx_size, memory_mb) = {
+            let st = self.lock();
+            let loaded = st.loaded.as_ref();
+            (loaded.map(|l| l.ctx), loaded.map(|l| l.memory_estimate_mb))
+        };
         if let (Some(prompt_tokens), Some(ctx_size)) = (out.prompt_tokens, ctx_size) {
             let (system_chars, messages_chars, tools_chars) = shape;
             let (messages, system, tools) = lokalsi_core::chats::context_breakdown(
@@ -1631,6 +1635,10 @@ impl EngineService {
                 messages,
                 system,
                 tools,
+                prompt_ms: out.prompt_ms.map(|ms| ms.round() as i64),
+                prompt_tps: out.prompt_per_second.map(|tps| tps.round() as i64),
+                answer_ms: out.predicted_ms.map(|ms| ms.round() as i64),
+                memory_mb: memory_mb.and_then(|mb| i64::try_from(mb).ok()),
             };
             tracing::debug!(
                 message_id,

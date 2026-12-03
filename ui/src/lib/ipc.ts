@@ -473,6 +473,11 @@ export interface ContextUsage {
   messages: number;
   system: number;
   tools: number;
+  /** Stats panel (ADR 0053): reading the prompt, writing the answer, model memory; absent in older answers. */
+  prompt_ms?: number;
+  prompt_tps?: number;
+  answer_ms?: number;
+  memory_mb?: number;
 }
 
 export type ToolCallStatus = 'pending' | 'running' | 'done' | 'error' | 'denied';

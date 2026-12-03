@@ -222,6 +222,8 @@
         <!-- One rounded box, like the phone's: the text on top, round buttons under it. -->
         <div class="composer">
           <label class="sr-only" for="workshop-input">{t('workshop.inputLabel')}</label>
+          <!-- A second field (the image's negative prompt) sits beside the prompt: 2/3 + 1/3, stacked when narrow. -->
+          <div class="prompts" class:split={view.belowPrompt !== undefined}>
           <textarea
             id="workshop-input"
             rows={view.promptRows ?? 2}
@@ -232,6 +234,7 @@
             aria-keyshortcuts={sendKeyAria(settings.value.send_key)}
           ></textarea>
           {#if view.belowPrompt}<div class="below">{@render view.belowPrompt()}</div>{/if}
+          </div>
           <div class="composer-row">
             <div class="composer-tools">{#if view.tools}{@render view.tools()}{/if}</div>
             {#if view.stop}

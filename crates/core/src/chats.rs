@@ -126,7 +126,7 @@ fn empty_array() -> serde_json::Value {
 
 /// Context window use after an answer (ADR 0041). Token counts come from the
 /// engine; the split into parts is an estimate in proportion to characters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextUsage {
     /// Prompt of the last model call in the turn.
     pub prompt_tokens: i64,
@@ -138,6 +138,16 @@ pub struct ContextUsage {
     pub messages: i64,
     pub system: i64,
     pub tools: i64,
+    /// Stats panel: reading the prompt (ms, tokens/s), writing the answer (ms)
+    /// and the loaded model's memory (MB). Absent in older answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tps: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<i64>,
 }
 
 impl ContextUsage {
@@ -493,6 +503,7 @@ mod tests {
             messages: 600,
             system: 100,
             tools: 200,
+            ..ContextUsage::default()
         };
         chats.save_context(reply.id, &usage).unwrap();
         chats.save_draft(reply.id, 30, 21).unwrap();
