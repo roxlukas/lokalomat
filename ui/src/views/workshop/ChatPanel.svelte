@@ -25,8 +25,6 @@
   let ring = $derived(
     ringState(latestUsage(chat.messages), engines.llama?.loaded?.ctx ?? null, estimateTokens(workshop.prompt)),
   );
-  // Documents of the whole chat, for the viewer's versions (ADR 0051).
-  let allArtifacts = $derived(chat.messages.flatMap((m) => m.artifacts ?? []));
   let canSend = $derived(options.length > 0 && workshop.prompt.trim().length > 0 && !chat.active);
 
   async function send() {
@@ -68,7 +66,7 @@
         return t('workshop.send');
       },
       submitIcon: Send,
-      belowPrompt,
+      tools,
       get stop() {
         const active = chat.active;
         return active ? { label: t('chat.stop'), run: () => chat.cancel(active.id) } : undefined;
@@ -81,30 +79,28 @@
 {#snippet output()}
   <div class="messages" aria-live="polite">
     {#each chat.messages as m (m.id)}
-      <ChatMessage message={m} onCancel={(id) => chat.cancel(id)} all={allArtifacts} onOpen={(a) => (chat.focus = a.id ?? null)} />
+      <ChatMessage message={m} onCancel={(id) => chat.cancel(id)} onOpen={(a) => (chat.focus = a.id ?? null)} />
     {/each}
   </div>
 {/snippet}
 
-{#snippet belowPrompt()}
-  {#if ring}
-    <div class="ctx-row"><ContextRing {ring} expert={settings.value.expert} /></div>
-  {/if}
+{#snippet tools()}
+  <button
+    type="button"
+    class="round"
+    aria-pressed={chat.web}
+    aria-label={t('chat.web')}
+    title={chat.web ? t('chat.webOn') : t('chat.webOff')}
+    onclick={() => chat.setWeb(!chat.web)}
+  >
+    <Globe size={20} aria-hidden="true" />
+  </button>
+  {#if ring}<ContextRing {ring} expert={settings.value.expert} />{/if}
 {/snippet}
 
 {#snippet top()}
   <!-- Pro adds the "tools on" chip here (MCP programs). -->
   <SlotHost name="chat-bar" props={{ model: selected ?? options[0] }} />
-  <button
-    type="button"
-    class="web"
-    class:on={chat.web}
-    aria-pressed={chat.web}
-    title={chat.web ? t('chat.webOn') : t('chat.webOff')}
-    onclick={() => chat.setWeb(!chat.web)}
-  >
-    <Globe size={16} aria-hidden="true" /><span>{t('chat.web')}</span>
-  </button>
   {#if options.length}
     <label class="model">
       <span class="sr-only">{t('chat.model')}</span>
@@ -131,30 +127,3 @@
     </p>
   {/if}
 {/snippet}
-
-<style>
-  .web {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: 32px;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-m);
-    background: var(--surface);
-    color: var(--text-muted);
-    font-size: var(--text-s);
-    cursor: pointer;
-  }
-
-  .web.on {
-    border-color: var(--focus);
-    color: var(--focus);
-  }
-
-  .ctx-row {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: var(--space-1);
-  }
-</style>

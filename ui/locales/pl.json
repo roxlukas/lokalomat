@@ -1225,7 +1225,9 @@
       "older": "Starsza wersja",
       "newer": "Nowsza wersja",
       "version": "Wersja {n} z {total}",
-      "versionShort": "wersja {n}"
+      "versionShort": "wersja {n}",
+      "fullScreen": "Pełny ekran",
+      "beside": "Obok czatu"
     },
     "consent": {
       "title": "Pozwolić modelowi użyć narzędzia?",

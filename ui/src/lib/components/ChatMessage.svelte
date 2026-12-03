@@ -14,37 +14,24 @@
   import SlotHost from './SlotHost.svelte';
   import BuiltinToolCall from './BuiltinToolCall.svelte';
   import { settings } from '../settings.svelte';
-  import { describeError } from '../feedback';
   import ArtifactChip from '../artifacts/ArtifactChip.svelte';
-  import ArtifactViewer from '../artifacts/ArtifactViewer.svelte';
-  import { segments, versionsOf, type Artifact, type ArtifactActions } from '../artifacts/artifacts';
-  import { ipc } from '../ipc';
+  import { segments, type Artifact } from '../artifacts/artifacts';
+  import { artifactPanel } from '../artifacts/panel.svelte';
 
   /** Built-in tools (ADR 0051) show here; the edition's slot shows the rest (MCP). */
   const BUILTIN = new Set(['artifact_create', 'artifact_edit', 'web_fetch']);
 
-  /**
-   * `all` are the documents of the whole chat (for the viewer's versions); `onOpen`
-   * tells the chat which document the user looked at last.
-   */
-  let {
-    message,
-    onCancel,
-    all = [],
-    onOpen,
-  }: { message: Message; onCancel: (id: number) => void; all?: Artifact[]; onOpen?: (a: Artifact) => void } = $props();
-
-  let open = $state<Artifact | null>(null);
-  /** Downloads go through the save dialog; PDF through the webview's print dialog. */
-  const actions: ArtifactActions = inTauri ? { saveText: ipc.saveText, describe: describeError } : { describe: describeError };
+  /** `onOpen` tells the chat which document the user looked at last. */
+  let { message, onCancel, onOpen }: { message: Message; onCancel: (id: number) => void; onOpen?: (a: Artifact) => void } = $props();
   let parts = $derived(
     message.role === 'assistant' && message.artifacts?.length
       ? segments(message.content, message.artifacts).map((p) => (p.kind === 'text' ? { ...p, html: renderMarkdown(p.text) } : p))
       : null,
   );
 
+  /** The document opens in the panel beside the chat (ADR 0051). */
   function show(a: Artifact) {
-    open = a;
+    artifactPanel.show(a);
     onOpen?.(a);
   }
 
@@ -163,10 +150,6 @@
       </div>
     {:else if !finished}
       <p class="waiting">{t(`chat.waiting.${message.status}`)}</p>
-    {/if}
-
-    {#if open}
-      <ArtifactViewer artifact={open} versions={versionsOf(all, open)} {actions} onClose={() => (open = null)} />
     {/if}
 
     {#if message.status === 'failed'}

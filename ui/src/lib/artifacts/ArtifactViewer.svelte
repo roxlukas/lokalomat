@@ -6,6 +6,8 @@
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Eye from 'phosphor-svelte/lib/EyeIcon';
   import X from 'phosphor-svelte/lib/XIcon';
+  import ArrowsOut from 'phosphor-svelte/lib/ArrowsOutIcon';
+  import ArrowsIn from 'phosphor-svelte/lib/ArrowsInIcon';
   import { t } from '../i18n/index.svelte';
   import { renderMarkdown } from '../markdown';
   import { fileName, toHtml, toMarkdown, type Artifact, type ArtifactActions, type ArtifactFormat } from './artifacts';
@@ -14,13 +16,24 @@
    * An artifact on the full screen (ADR 0049). Markdown is a white document page;
    * HTML is shown as the page it is, in a sandbox without scripts (model output is untrusted).
    * `versions` (oldest first) are all versions of the document: arrows step through them (ADR 0050).
+   * `docked` (the computer, ADR 0051): a panel beside the chat; `onFull` switches it to the
+   * whole window and back.
    */
   let {
     artifact,
     versions = [],
     actions = {},
     onClose,
-  }: { artifact: Artifact; versions?: Artifact[]; actions?: ArtifactActions; onClose: () => void } = $props();
+    docked = false,
+    onFull,
+  }: {
+    artifact: Artifact;
+    versions?: Artifact[];
+    actions?: ArtifactActions;
+    onClose: () => void;
+    docked?: boolean;
+    onFull?: () => void;
+  } = $props();
 
   /** The version picked with the arrows; null = the one whose chip was tapped. */
   let picked = $state<number | null>(null);
@@ -36,7 +49,10 @@
 
   onMount(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') (menu ? (menu = false) : onClose());
+      if (e.key !== 'Escape') return;
+      if (menu) menu = false;
+      else if (!docked && onFull) onFull();
+      else if (!docked) onClose();
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -93,7 +109,13 @@
   }
 </script>
 
-<div class="viewer" role="dialog" aria-modal="true" aria-labelledby="artifact-title">
+<div
+  class="viewer"
+  class:docked
+  role={docked ? 'complementary' : 'dialog'}
+  aria-modal={docked ? undefined : true}
+  aria-labelledby="artifact-title"
+>
   <header>
     <h2 id="artifact-title">{shown.title}</h2>
     <button
@@ -126,6 +148,17 @@
         </div>
       {/if}
     </div>
+    {#if onFull}
+      <button
+        type="button"
+        class="icon"
+        aria-label={docked ? t('mobile.artifact.fullScreen') : t('mobile.artifact.beside')}
+        title={docked ? t('mobile.artifact.fullScreen') : t('mobile.artifact.beside')}
+        onclick={onFull}
+      >
+        {#if docked}<ArrowsOut size={22} aria-hidden="true" />{:else}<ArrowsIn size={22} aria-hidden="true" />{/if}
+      </button>
+    {/if}
     <button type="button" class="icon" aria-label={t('common.close')} title={t('common.close')} onclick={onClose}>
       <X size={24} aria-hidden="true" />
     </button>
@@ -168,6 +201,17 @@
     background: var(--bg);
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Beside the chat on the computer: a column, not an overlay. */
+  .viewer.docked {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    height: 100%;
+    min-width: 0;
+    border-left: 1px solid var(--border);
+    padding: 0;
   }
 
   .versions {

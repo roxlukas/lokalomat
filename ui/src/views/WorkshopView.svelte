@@ -17,6 +17,12 @@
   import { readLocal, writeLocal } from '../lib/storage';
   import { MODE_KEY, workshop } from '../lib/workshop.svelte';
   import '../styles/workshop.css';
+  import ArtifactViewer from '../lib/artifacts/ArtifactViewer.svelte';
+  import { versionsOf, type ArtifactActions } from '../lib/artifacts/artifacts';
+  import { artifactPanel } from '../lib/artifacts/panel.svelte';
+  import { chat } from '../lib/chat.svelte';
+  import { describeError } from '../lib/feedback';
+  import { ipc } from '../lib/ipc';
 
   /**
    * The Workshop frame (ADR 0035): mode tabs, output area and command bar. What
@@ -125,6 +131,21 @@
     }
   }
 
+  /** Downloads go through the save dialog; PDF through the webview's print dialog (ADR 0051). */
+  const artifactActions: ArtifactActions = inTauri ? { saveText: ipc.saveText, describe: describeError } : { describe: describeError };
+  let allArtifacts = $derived(chat.messages.flatMap((m) => m.artifacts ?? []));
+  // Another chat or another mode: its documents are not this one's.
+  $effect(() => {
+    if (!chatMode) artifactPanel.close();
+  });
+  let lastChat = chat.currentId;
+  $effect(() => {
+    if (chat.currentId !== lastChat) {
+      lastChat = chat.currentId;
+      artifactPanel.close();
+    }
+  });
+
   const examples = $derived(modes.filter((m) => m.example && (settings.value.expert || !m.expert)));
 </script>
 
@@ -198,33 +219,56 @@
         {@render view.input()}
       {:else if view}
         {@const SubmitIcon = view.submitIcon}
-        <div class="input-row">
+        <!-- One rounded box, like the phone's: the text on top, round buttons under it. -->
+        <div class="composer">
           <label class="sr-only" for="workshop-input">{t('workshop.inputLabel')}</label>
-          <div class="prompts">
-            <textarea
-              id="workshop-input"
-              rows={view.promptRows ?? 4}
-              bind:value={workshop.prompt}
-              onkeydown={onInputKey}
-              placeholder={view.placeholder}
-              maxlength={view.maxlength}
-              aria-keyshortcuts={sendKeyAria(settings.value.send_key)}
-            ></textarea>
-            {#if view.belowPrompt}{@render view.belowPrompt()}{/if}
+          <textarea
+            id="workshop-input"
+            rows={view.promptRows ?? 2}
+            bind:value={workshop.prompt}
+            onkeydown={onInputKey}
+            placeholder={view.placeholder}
+            maxlength={view.maxlength}
+            aria-keyshortcuts={sendKeyAria(settings.value.send_key)}
+          ></textarea>
+          {#if view.belowPrompt}<div class="below">{@render view.belowPrompt()}</div>{/if}
+          <div class="composer-row">
+            <div class="composer-tools">{#if view.tools}{@render view.tools()}{/if}</div>
+            {#if view.stop}
+              <button type="button" class="round stop" onclick={view.stop.run} aria-label={view.stop.label} title={view.stop.label}>
+                <Square size={18} fill="currentColor" aria-hidden="true" />
+              </button>
+            {:else}
+              <button
+                type="submit"
+                class="round send"
+                disabled={!view.canSend}
+                aria-label={view.submitLabel}
+                title={`${view.submitLabel} (${sendKeyHint(settings.value.send_key)})`}
+              >
+                <SubmitIcon size={20} aria-hidden="true" />
+              </button>
+            {/if}
           </div>
-          {#if view.stop}
-            <button type="button" class="btn" onclick={view.stop.run}>
-              <Square size={14} aria-hidden="true" />{view.stop.label}
-            </button>
-          {:else}
-            <button type="submit" class="btn btn-primary" disabled={!view.canSend} title={sendKeyHint(settings.value.send_key)}>
-              <SubmitIcon size={16} aria-hidden="true" />{view.submitLabel}
-            </button>
-          {/if}
         </div>
       {/if}
     </form>
   </div>
+
+  {#if artifactPanel.artifact && chatMode}
+    <div class="artifact-side" class:full={artifactPanel.full}>
+      {#key artifactPanel.artifact}
+        <ArtifactViewer
+          artifact={artifactPanel.artifact}
+          versions={versionsOf(allArtifacts, artifactPanel.artifact)}
+          actions={artifactActions}
+          docked={!artifactPanel.full}
+          onFull={() => (artifactPanel.full = !artifactPanel.full)}
+          onClose={() => artifactPanel.close()}
+        />
+      {/key}
+    </div>
+  {/if}
 </div>
 
 <!-- The panel of the open mode puts its pieces into the frame above. -->
