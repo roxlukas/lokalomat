@@ -1144,7 +1144,9 @@
       "gpu": "Graphics chip",
       "threadsTip": "threadCount: how many processor threads compute the answer.",
       "context": "Conversation memory",
-      "contextTip": "max_num_tokens: how many tokens the model remembers. More = more phone memory."
+      "contextTip": "max_num_tokens: how many tokens the model remembers. More = more phone memory.",
+      "artifacts": "Documents",
+      "artifactsTip": "The model can make documents to open and download."
     },
     "chats": {
       "open": "Your chats",
@@ -1183,6 +1185,18 @@
       "on": {
         "cpu": "On the processor",
         "gpu": "On the graphics card"
+      }
+    },
+    "artifact": {
+      "open": "Open the document",
+      "raw": "Show the code",
+      "render": "Show the document",
+      "download": "Download",
+      "original": "{format} (original)",
+      "formats": {
+        "html": "HTML",
+        "md": "Markdown",
+        "pdf": "PDF"
       }
     }
   },

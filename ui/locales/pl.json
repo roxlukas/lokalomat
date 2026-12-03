@@ -1144,7 +1144,9 @@
       "gpu": "Układ graficzny",
       "threadsTip": "threadCount: ile wątków procesora liczy odpowiedź.",
       "context": "Pamięć rozmowy",
-      "contextTip": "max_num_tokens: ile tokenów model pamięta. Więcej = więcej pamięci telefonu."
+      "contextTip": "max_num_tokens: ile tokenów model pamięta. Więcej = więcej pamięci telefonu.",
+      "artifacts": "Dokumenty",
+      "artifactsTip": "Model może tworzyć dokumenty do otwarcia i pobrania."
     },
     "chats": {
       "open": "Twoje czaty",
@@ -1183,6 +1185,18 @@
       "on": {
         "cpu": "Na procesorze",
         "gpu": "Na karcie graficznej"
+      }
+    },
+    "artifact": {
+      "open": "Otwórz dokument",
+      "raw": "Pokaż kod",
+      "render": "Pokaż dokument",
+      "download": "Pobierz",
+      "original": "{format} (oryginał)",
+      "formats": {
+        "html": "HTML",
+        "md": "Markdown",
+        "pdf": "PDF"
       }
     }
   },

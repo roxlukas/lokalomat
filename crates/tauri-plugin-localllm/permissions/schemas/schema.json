@@ -343,6 +343,18 @@
           "markdownDescription": "Denies the load command without any pre-configured scope."
         },
         {
+          "description": "Enables the print_pdf command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-print-pdf",
+          "markdownDescription": "Enables the print_pdf command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the print_pdf command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-print-pdf",
+          "markdownDescription": "Denies the print_pdf command without any pre-configured scope."
+        },
+        {
           "description": "Enables the request_permissions command without any pre-configured scope.",
           "type": "string",
           "const": "allow-request-permissions",
@@ -379,10 +391,10 @@
           "markdownDescription": "Denies the unload command without any pre-configured scope."
         },
         {
-          "description": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`",
+          "description": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`\n- `allow-print-pdf`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`"
+          "markdownDescription": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`\n- `allow-print-pdf`"
         }
       ]
     }

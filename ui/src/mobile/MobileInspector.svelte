@@ -208,6 +208,19 @@
     ></textarea>
   </div>
 
+  <div class="group">
+    <label class="switch">
+      <span>{t('mobile.inspector.artifacts')}</span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={params.artifacts}
+        onchange={(e) => save({ ...params, artifacts: e.currentTarget.checked })}
+      />
+    </label>
+    <p class="tip">{t('mobile.inspector.artifactsTip')}</p>
+  </div>
+
   {#if expert}
     <div class="group">
       <h4>{t('inspector.chat.sampling')}</h4>

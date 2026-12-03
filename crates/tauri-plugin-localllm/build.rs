@@ -1,6 +1,7 @@
 // The commands are implemented in Kotlin (android/…/LocalLlmPlugin.kt); the page calls
 // them as `plugin:localllm|<command>`. `check_permissions`/`request_permissions` ask for the download
-// notification (ADR 0048); `downloadNotice`/`downloadStop` are called from Rust only.
+// notification (ADR 0048); `print_pdf` saves an artifact as PDF (ADR 0049);
+// `downloadNotice`/`downloadStop` are called from Rust only.
 const COMMANDS: &[&str] = &[
     "status",
     "load",
@@ -9,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "unload",
     "check_permissions",
     "request_permissions",
+    "print_pdf",
 ];
 
 fn main() {

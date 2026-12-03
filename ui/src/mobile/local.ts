@@ -3,7 +3,8 @@
  * the Kotlin plugin `localllm` runs it, the phone's Rust side manages the files.
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { inApp, type MobileError, type Turn } from './api';
+import { inApp, type Artifact, type MobileError, type Turn } from './api';
+import { ARTIFACT_TOOL, parseArtifact, plainTurns } from './artifacts';
 import { AUTO_PHONE_PARAMS, toWire, type ModelFacts, type PhoneParams } from './localParams';
 
 export interface PhoneModel {
@@ -75,6 +76,7 @@ export interface AnswerStats {
 type GenerateEvent =
   | { token: string }
   | { thought: true }
+  | { artifact: unknown }
   | ({ done: true } & AnswerStats)
   | { cancelled: true }
   | { error: string };
@@ -148,7 +150,8 @@ export const local = {
 
   /**
    * Answers `prompt` after the earlier turns in `history`; every piece of the
-   * answer goes to `onToken`. Resolves with `cancelled` when `cancel()` stopped it.
+   * answer goes to `onToken`, each document the model makes to `onArtifact` (ADR 0049).
+   * Resolves with `cancelled` when `cancel()` stopped it.
    */
   generate(
     prompt: string,
@@ -156,26 +159,33 @@ export const local = {
     onToken: (text: string) => void,
     onThinking: () => void = () => undefined,
     params: PhoneParams = AUTO_PHONE_PARAMS,
+    onArtifact: (a: Artifact) => void = () => undefined,
   ): Promise<{ cancelled: boolean; stats?: AnswerStats }> {
     return new Promise((resolve, reject) => {
       const channel = new Channel<GenerateEvent>();
       channel.onmessage = (m) => {
         if ('token' in m) onToken(m.token);
         else if ('thought' in m) onThinking();
+        else if ('artifact' in m) {
+          const a = parseArtifact(m.artifact);
+          if (a) onArtifact(a);
+        }
         else if ('done' in m) resolve({ cancelled: false, stats: m });
         else if ('cancelled' in m) resolve({ cancelled: true });
         else reject(fail('local_failed', m.error));
       };
-      const past = history
-        .filter((h) => h.role === 'user' || h.role === 'assistant')
-        .map((h) => ({ role: h.role, content: h.content }));
+      const past = plainTurns(history.filter((h) => h.role === 'user' || h.role === 'assistant'));
       const system = params.system_prompt?.trim() ? params.system_prompt : null;
-      plugin('generate', { prompt, system, history: past, params: toWire(params), onEvent: channel }).catch((e) =>
+      // A JSON schema and a tool call do not mix: with a schema the model gets no tools.
+      const tools = params.artifacts !== false && !params.json_schema?.trim() ? [ARTIFACT_TOOL] : [];
+      plugin('generate', { prompt, system, history: past, params: toWire(params), tools, onEvent: channel }).catch((e) =>
         reject(fail('local_failed', e)),
       );
     });
   },
   cancel: () => plugin('cancel'),
+  /** Opens the system print dialog for a page; "Zapisz jako PDF" there makes the file (ADR 0049). */
+  printPdf: (title: string, html: string) => plugin('print_pdf', { title, html }),
   /** Frees the memory of the loaded model. */
   unload: () => plugin('unload'),
 };

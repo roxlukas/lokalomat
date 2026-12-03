@@ -11,6 +11,7 @@ Run the on-phone chat model
 - `allow-unload`
 - `allow-check-permissions`
 - `allow-request-permissions`
+- `allow-print-pdf`
 
 ## Permission Table
 
@@ -121,6 +122,32 @@ Enables the load command without any pre-configured scope.
 <td>
 
 Denies the load command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:allow-print-pdf`
+
+</td>
+<td>
+
+Enables the print_pdf command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:deny-print-pdf`
+
+</td>
+<td>
+
+Denies the print_pdf command without any pre-configured scope.
 
 </td>
 </tr>
