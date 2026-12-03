@@ -1117,7 +1117,16 @@
       "noComputers": "No paired computers.",
       "addComputer": "Add a computer",
       "models": "Models on this phone",
-      "manageModels": "Manage models"
+      "manageModels": "Manage models",
+      "proText": "Do even more when you connect to a computer with Lokalomat Pro.",
+      "proAction": "Discover Pro",
+      "about": "About",
+      "appName": "Lokalomat for Android",
+      "aboutApp": "Lokalomat for Android chats with AI models on your phone and on your computer.",
+      "version": "Version {version}",
+      "company": "AI Transformation Łukasz Poźniak",
+      "site": "aitransformation.pl",
+      "license": "MIT License"
     },
     "inspector": {
       "title": "Inspector",
