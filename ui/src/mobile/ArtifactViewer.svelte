@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import CaretLeft from 'phosphor-svelte/lib/CaretLeftIcon';
+  import CaretRight from 'phosphor-svelte/lib/CaretRightIcon';
   import Code from 'phosphor-svelte/lib/CodeIcon';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Eye from 'phosphor-svelte/lib/EyeIcon';
@@ -13,8 +15,15 @@
   /**
    * An artifact on the full screen (ADR 0049). Markdown is a white document page;
    * HTML is shown as the page it is, in a sandbox without scripts (model output is untrusted).
+   * `versions` (oldest first) are all versions of the document: arrows step through them (ADR 0050).
    */
-  let { artifact, onClose }: { artifact: Artifact; onClose: () => void } = $props();
+  let { artifact, versions = [], onClose }: { artifact: Artifact; versions?: Artifact[]; onClose: () => void } = $props();
+
+  /** The version picked with the arrows; null = the one whose chip was tapped. */
+  let picked = $state<number | null>(null);
+  const list = $derived(versions.length ? versions : [artifact]);
+  const shown = $derived((picked !== null ? list[picked] : undefined) ?? artifact);
+  const position = $derived(Math.max(0, list.findIndex((v) => (v.version ?? 1) === (shown.version ?? 1))));
 
   let raw = $state(false);
   let menu = $state(false);
@@ -32,7 +41,7 @@
 
   function label(f: ArtifactFormat): string {
     const name = t(`mobile.artifact.formats.${f}`);
-    return f === artifact.type ? t('mobile.artifact.original', { format: name }) : name;
+    return f === shown.type ? t('mobile.artifact.original', { format: name }) : name;
   }
 
   async function download(format: ArtifactFormat) {
@@ -41,11 +50,11 @@
     try {
       if (format === 'pdf') {
         if (!inApp) return window.print();
-        await local.printPdf(artifact.title, toHtml(artifact));
+        await local.printPdf(shown.title, toHtml(shown));
         return;
       }
-      const text = format === 'html' ? toHtml(artifact) : toMarkdown(artifact);
-      const name = fileName(artifact, format);
+      const text = format === 'html' ? toHtml(shown) : toMarkdown(shown);
+      const name = fileName(shown, format);
       if (!inApp) {
         const url = URL.createObjectURL(new Blob([text], { type: format === 'html' ? 'text/html' : 'text/markdown' }));
         const a = Object.assign(document.createElement('a'), { href: url, download: name });
@@ -62,7 +71,7 @@
 
 <div class="viewer" role="dialog" aria-modal="true" aria-labelledby="artifact-title">
   <header>
-    <h2 id="artifact-title">{artifact.title}</h2>
+    <h2 id="artifact-title">{shown.title}</h2>
     <button
       type="button"
       class="icon"
@@ -97,19 +106,30 @@
       <X size={24} aria-hidden="true" />
     </button>
   </header>
+  {#if list.length > 1}
+    <nav class="versions" aria-label={t('mobile.artifact.versions')}>
+      <button type="button" class="icon" disabled={position === 0} aria-label={t('mobile.artifact.older')} title={t('mobile.artifact.older')} onclick={() => (picked = position - 1)}>
+        <CaretLeft size={22} aria-hidden="true" />
+      </button>
+      <span>{t('mobile.artifact.version', { n: position + 1, total: list.length })}</span>
+      <button type="button" class="icon" disabled={position >= list.length - 1} aria-label={t('mobile.artifact.newer')} title={t('mobile.artifact.newer')} onclick={() => (picked = position + 1)}>
+        <CaretRight size={22} aria-hidden="true" />
+      </button>
+    </nav>
+  {/if}
   {#if note}<p class="note small" role="status">{note}</p>{/if}
 
   <div class="body">
     {#if raw}
-      <pre class="raw">{artifact.content}</pre>
-    {:else if artifact.type === 'md'}
+      <pre class="raw">{shown.content}</pre>
+    {:else if shown.type === 'md'}
       <article class="doc">
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by renderMarkdown (DOMPurify) -->
-        {@html renderMarkdown(artifact.content)}
+        {@html renderMarkdown(shown.content)}
       </article>
     {:else}
       <!-- No sandbox flags: no scripts, no forms, no navigation of the app, its own origin. -->
-      <iframe title={artifact.title} sandbox="" srcdoc={artifact.content}></iframe>
+      <iframe title={shown.title} sandbox="" srcdoc={shown.content}></iframe>
     {/if}
   </div>
 </div>
@@ -124,6 +144,21 @@
     background: var(--bg);
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .versions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: var(--text-s);
+  }
+
+  .versions .icon:disabled {
+    opacity: 0.35;
   }
 
   header {

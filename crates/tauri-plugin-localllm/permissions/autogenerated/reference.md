@@ -12,6 +12,7 @@ Run the on-phone chat model
 - `allow-check-permissions`
 - `allow-request-permissions`
 - `allow-print-pdf`
+- `allow-tool-result`
 
 ## Permission Table
 
@@ -200,6 +201,32 @@ Enables the status command without any pre-configured scope.
 <td>
 
 Denies the status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:allow-tool-result`
+
+</td>
+<td>
+
+Enables the tool_result command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:deny-tool-result`
+
+</td>
+<td>
+
+Denies the tool_result command without any pre-configured scope.
 
 </td>
 </tr>

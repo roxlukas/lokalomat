@@ -94,9 +94,19 @@ class GenerateArgs {
     var history: Array<HistoryItem> = emptyArray()
     var params: GenerateParams? = null
 
-    /** Tools the model may call (ADR 0049); only "artifact_create" exists. */
+    /**
+     * Tools the model may call (ADR 0050): each one's JSON description (name, description,
+     * parameters). The page runs them; see [ToolBridge].
+     */
     var tools: Array<String> = emptyArray()
     lateinit var onEvent: Channel
+}
+
+/** The page's result of one tool call (ADR 0050). */
+@InvokeArg
+class ToolResultArgs {
+    lateinit var id: String
+    lateinit var result: String
 }
 
 /** "Zapisz jako PDF": the artifact as an HTML page for the system print dialog (ADR 0049). */
@@ -192,7 +202,12 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
     /** The conversation that is answering now; cancelling the coroutine alone does not stop it. */
     @Volatile private var active: Conversation? = null
 
+    /** Tool calls of the running answer wait here for the page (ADR 0050). */
+    @Volatile private var bridge: ToolBridge? = null
+
     private fun stopNative() {
+        // A tool call waiting for the page would hold the native call; let it go first.
+        bridge?.close()
         runCatching { active?.cancelProcess() }
     }
 
@@ -390,10 +405,12 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                     "template".takeIf { template != null },
                     "speculative".takeIf { speculative != null },
                 )
-                val tools = if ("artifact_create" in args.tools) listOf(tool(ArtifactTool(channel))) else emptyList()
+                val toolBridge = ToolBridge(channel)
+                bridge = toolBridge
+                val tools = args.tools.map { tool(PageTool(it, toolBridge)) }
                 Logger.info(
                     "localllm: generate with ${used.ifEmpty { listOf("model defaults") }.joinToString()}" +
-                        if (tools.isEmpty()) "" else ", tools"
+                        if (tools.isEmpty()) "" else ", ${tools.size} tools"
                 )
                 val conversation = e.createConversation(
                     ConversationConfig(
@@ -422,7 +439,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                         if (message.channels["thought"].isNullOrEmpty().not()) {
                             channel.send(JSObject().apply { put("thought", true) })
                         }
-                        // A tool call is run by the runtime (ArtifactTool), not shown as text.
+                        // A tool call is run through the page (ToolBridge), not shown as text.
                         val text = if (message.toolCalls.isEmpty()) message.toString() else ""
                         if (text.isNotEmpty()) {
                             if (first == 0L) first = SystemClock.elapsedRealtime() - started
@@ -454,9 +471,19 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                 channel.send(JSObject().apply { put("error", t.message ?: t.javaClass.simpleName) })
             } finally {
                 active = null
+                bridge?.close()
+                bridge = null
             }
         }
         invoke.resolve()
+    }
+
+    /** The page ran a tool the model called; the model goes on with [ToolResultArgs.result]. */
+    @Command
+    fun toolResult(invoke: Invoke) {
+        val args = invoke.parseArgs(ToolResultArgs::class.java)
+        val waiting = bridge?.answer(args.id, args.result) ?: false
+        invoke.resolve(JSObject().apply { put("accepted", waiting) })
     }
 
     /** Opens the system print dialog for an artifact; "Zapisz jako PDF" there makes the file. */

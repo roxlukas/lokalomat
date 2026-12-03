@@ -5,14 +5,16 @@
   import Check from 'phosphor-svelte/lib/CheckIcon';
   import Cpu from 'phosphor-svelte/lib/CpuIcon';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
+  import Globe from 'phosphor-svelte/lib/GlobeIcon';
   import Trash from 'phosphor-svelte/lib/TrashIcon';
   import { getLocale, t } from '../lib/i18n/index.svelte';
   import { readLocal, writeLocal } from '../lib/storage';
-  import { describe } from './api';
+  import { describe, type Artifact } from './api';
   import { chats } from './chats.svelte';
   import AnswerActions from './AnswerActions.svelte';
   import AnswerBody from './AnswerBody.svelte';
-  import { marker, plainText } from './artifacts';
+  import { allArtifacts, focusNote, marker, plainText } from './artifacts';
+  import { RAW_TOOL_CALL, webChars } from './tools';
   import ChatComposer from './ChatComposer.svelte';
   import { follow } from './follow';
   import MobileChatBar from './MobileChatBar.svelte';
@@ -21,12 +23,13 @@
   import StatsPanel from './StatsPanel.svelte';
   import { viewStats, type StatsView } from './stats';
   import { ThinkFilter } from './think';
-  import { gigabytes, local, percent, type PhoneModel, type PhoneModels, type Progress } from './local';
+  import { chooseTools, gigabytes, local, percent, type PhoneModel, type PhoneModels, type Progress } from './local';
   import { engineKey, readFacts, readPhoneParams, rememberFacts } from './localParams';
 
   /** Chat with a model that runs on the phone itself (ADR 0038): no computer, no network. */
   const CHOSEN_KEY = 'lokalsi.mobile.local.model';
   const STATS_KEY = 'lokalsi.mobile.local.stats';
+  const WEB_KEY = 'lokalsi.mobile.local.web';
 
   let info = $state<PhoneModels | null>(null);
   let chosen = $state(readLocal<string>(CHOSEN_KEY, ''));
@@ -35,7 +38,7 @@
   let input = $state('');
   let error = $state('');
   /** What the app is doing while the reply is not there yet. */
-  let phase = $state<'idle' | 'loading' | 'thinking' | 'writing'>('idle');
+  let phase = $state<'idle' | 'loading' | 'thinking' | 'writing' | 'reading'>('idle');
   let busy = $state(false);
   let progress = $state<Record<string, Progress>>({});
   /** Deleting takes two taps: the first asks, the second deletes. */
@@ -44,6 +47,12 @@
   let showStats = $state(readLocal<boolean>(STATS_KEY, false) === true);
   /** How the last answer went; kept for this screen only. */
   let lastStats = $state<StatsView | null>(null);
+  /** The globe button: the model may read web pages (ADR 0050); off until the user turns it on. */
+  let web = $state(readLocal<boolean>(WEB_KEY, false) === true);
+  /** The document the user opened last in this chat: the model gets its text for edits. */
+  let focusId = $state<number | null>(null);
+  /** Every document of the open chat, all versions, for the viewer. */
+  const everyArtifact = $derived(allArtifacts(chats.messages));
   /** Seconds each answer of the open chat took, by message index (not saved). */
   let took = $state<Record<number, number>>({});
 
@@ -51,6 +60,7 @@
   $effect(() => {
     void chats.currentId;
     took = {};
+    focusId = null;
   });
 
   const installed = $derived(info?.models.filter((m) => m.installed) ?? []);
@@ -170,10 +180,19 @@
       phase = 'thinking';
       // Reasoning (`<think>…</think>`) stays hidden; the spinner shows meanwhile.
       const filter = new ThinkFilter(current.thinks ?? false);
+      /** The answer ran out of room inside a tool call: the runtime gave its raw text. */
+      let cutCall = false;
       const show = (piece: string) => {
         const bubble = chats.messages[answer];
-        if (bubble && piece) bubble.content += piece;
+        if (!bubble || !piece || cutCall) return;
+        const raw = piece.indexOf(RAW_TOOL_CALL);
+        if (raw !== -1) {
+          cutCall = true;
+          piece = piece.slice(0, raw);
+        }
+        bubble.content += piece;
       };
+      const names = chooseTools(params, web);
       const { cancelled, stats } = await local.generate(
         text,
         history,
@@ -183,16 +202,28 @@
         },
         () => (phase = 'thinking'),
         params,
-        (artifact) => {
-          // The document goes with the answer; a marker keeps its place in the text (ADR 0049).
-          const bubble = chats.messages[answer];
-          if (!bubble) return;
-          bubble.artifacts = [...(bubble.artifacts ?? []), artifact];
-          bubble.content += marker(bubble.artifacts.length - 1);
-          chats.save();
+        {
+          names,
+          // The model gets the text of one document, so it can change it with artifact_edit.
+          note: names.includes('artifact_edit') ? focusNote(history, focusId) : '',
+          onCall: (name) => (phase = name === 'web_fetch' ? 'reading' : 'thinking'),
+          context: {
+            webChars: webChars(params.context_tokens),
+            turns: () => $state.snapshot(chats.messages),
+            addArtifact: (artifact: Artifact) => {
+              // The document goes with the answer; a marker keeps its place in the text (ADR 0049).
+              const bubble = chats.messages[answer];
+              if (!bubble) return;
+              bubble.artifacts = [...(bubble.artifacts ?? []), artifact];
+              bubble.content += marker(bubble.artifacts.length - 1);
+              focusId = artifact.id ?? null;
+              chats.save();
+            },
+          },
         },
       );
       if (!cancelled) show(filter.finish());
+      if (cutCall) error = t('mobile.local.toolCut');
       if (stats) {
         lastStats = viewStats(stats, params.context_tokens ?? readFacts()[current.id]?.maxContext ?? null);
         took[answer] = stats.totalMs / 1000;
@@ -210,6 +241,11 @@
 
   function stop() {
     void local.cancel().catch(() => undefined);
+  }
+
+  function toggleWeb() {
+    web = !web;
+    writeLocal(WEB_KEY, web);
   }
 
   function toggleStats() {
@@ -272,16 +308,16 @@
       {#if m.role !== 'assistant' || m.content}
         <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : current.name}</p>
         <div class="msg {m.role}">
-          {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} />{:else}{m.content}{/if}
+          {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{m.content}{/if}
         </div>
         {#if m.role === 'assistant' && !(busy && i === chats.messages.length - 1)}
           <AnswerActions answer={plainText(m.content, m.artifacts)} model={current.name} where="phone" seconds={took[i] ?? null} />
         {/if}
       {/if}
     {/each}
-    {#if phase === 'loading' || phase === 'thinking'}
+    {#if phase === 'loading' || phase === 'thinking' || phase === 'reading'}
       <p class="chat-status" role="status">
-        <Spinner />{phase === 'loading' ? t('mobile.local.loading') : t('mobile.local.thinking')}
+        <Spinner />{phase === 'loading' ? t('mobile.local.loading') : phase === 'reading' ? t('mobile.local.reading') : t('mobile.local.thinking')}
       </p>
     {/if}
   </div>
@@ -295,6 +331,9 @@
     onStop={stop}
   >
     {#snippet tools()}
+      <button type="button" class="round" aria-pressed={web} aria-label={t('mobile.local.web')} title={t('mobile.local.web')} onclick={toggleWeb}>
+        <Globe size={24} aria-hidden="true" />
+      </button>
       <button type="button" class="round" aria-pressed={showStats} aria-label={t('mobile.stats.toggle')} title={t('mobile.stats.toggle')} onclick={toggleStats}>
         <ChartBar size={24} aria-hidden="true" />
       </button>

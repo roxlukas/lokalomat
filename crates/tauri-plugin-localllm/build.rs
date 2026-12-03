@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "check_permissions",
     "request_permissions",
     "print_pdf",
+    // The page's result of a tool the model called (ADR 0050).
+    "tool_result",
 ];
 
 fn main() {

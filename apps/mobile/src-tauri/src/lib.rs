@@ -554,6 +554,16 @@ async fn save_text(file_name: String, content: String, app: tauri::AppHandle) ->
     Ok(saved)
 }
 
+/// `web_fetch` of the model on the phone (ADR 0050): one public page as text; the page
+/// turns it into Markdown. Local-network addresses are refused in `web::fetch`.
+#[tauri::command]
+async fn web_fetch(url: String) -> Res<lokalsi_phone_models::web::Page> {
+    lokalsi_phone_models::web::fetch(&url).await.map_err(|e| {
+        tracing::info!(code = e.code(), "web_fetch refused or failed");
+        err(e.code(), e.to_string())
+    })
+}
+
 /// Asks where to save `name` (system save dialog) and writes `body` there.
 async fn save_with_dialog(app: &tauri::AppHandle, file_name: &str, body: &[u8]) -> Res<bool> {
     use std::io::Write as _;
@@ -657,6 +667,7 @@ pub fn run() {
             cancel_job,
             save_file,
             save_text,
+            web_fetch,
             voices,
             gallery,
             gallery_thumb,
