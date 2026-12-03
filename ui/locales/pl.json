@@ -1117,7 +1117,16 @@
       "noComputers": "Brak sparowanych komputerów.",
       "addComputer": "Dodaj komputer",
       "models": "Modele na telefonie",
-      "manageModels": "Zarządzaj modelami"
+      "manageModels": "Zarządzaj modelami",
+      "proText": "Zrób jeszcze więcej po podłączeniu do komputera z Lokalomat Pro.",
+      "proAction": "Poznaj Pro",
+      "about": "O programie",
+      "appName": "Lokalomat na Androida",
+      "aboutApp": "Lokalomat na Androida rozmawia z modelami AI na telefonie i na Twoim komputerze.",
+      "version": "Wersja {version}",
+      "company": "AI Transformation Łukasz Poźniak",
+      "site": "aitransformation.pl",
+      "license": "Licencja MIT"
     },
     "inspector": {
       "title": "Inspektor",
