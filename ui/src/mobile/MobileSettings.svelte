@@ -2,12 +2,21 @@
   import Cpu from 'phosphor-svelte/lib/CpuIcon';
   import Desktop from 'phosphor-svelte/lib/DesktopIcon';
   import Plus from 'phosphor-svelte/lib/PlusIcon';
+  import Sparkle from 'phosphor-svelte/lib/SparkleIcon';
   import Trash from 'phosphor-svelte/lib/TrashIcon';
+  import BrandMark from '../lib/components/BrandMark.svelte';
+  import { PRO_URL } from '../lib/external';
   import { t } from '../lib/i18n/index.svelte';
-  import { api, describe, type Computers } from './api';
+  import { api, describe, inApp, type Computers } from './api';
   import MobileInspector from './MobileInspector.svelte';
+  import { phone } from './phone.svelte';
 
-  /** Settings: the paired computers (add, forget) and the models on this phone. */
+  const SITE_URL = 'https://aitransformation.pl';
+
+  /**
+   * Settings: the paired computers (add, forget), the models on this phone,
+   * a small Lokalomat Pro banner (only while no Pro computer is paired) and "About".
+   */
   let {
     computers,
     onClose,
@@ -27,6 +36,23 @@
 
   let asking = $state<{ id: string; name: string } | null>(null);
   let error = $state('');
+  let version = $state('');
+
+  $effect(() => {
+    if (!inApp) return;
+    void import('@tauri-apps/api/app')
+      .then((m) => m.getVersion())
+      .then((v) => (version = v))
+      .catch(() => {});
+  });
+
+  /** In the app links open in the system browser, not in the WebView. */
+  async function openLink(e: MouseEvent, url: string) {
+    if (!inApp) return;
+    e.preventDefault();
+    const { openUrl } = await import('@tauri-apps/plugin-opener');
+    await openUrl(url).catch(() => undefined);
+  }
 
   async function forget() {
     if (!asking) return;
@@ -49,6 +75,14 @@
   </header>
 
   {#if error}<p class="note note-error" role="alert">{error}</p>{/if}
+
+  {#if !phone.pro}
+    <a class="pro" href={PRO_URL} target="_blank" rel="noopener" onclick={(e) => openLink(e, PRO_URL)}>
+      <Sparkle size={20} aria-hidden="true" />
+      <span class="pro-text">{t('mobile.settings.proText')}</span>
+      <span class="pro-action">{t('mobile.settings.proAction')}</span>
+    </a>
+  {/if}
 
   <section aria-labelledby="computers-title">
     <h3 id="computers-title">{t('mobile.settings.computers')}</h3>
@@ -87,6 +121,23 @@
 
     <MobileInspector />
   {/if}
+
+  <section class="about" aria-labelledby="about-title">
+    <h3 id="about-title">{t('mobile.settings.about')}</h3>
+    <div class="about-head">
+      <BrandMark size={28} pro={phone.pro} />
+      <div>
+        <strong>{t('mobile.settings.appName')}</strong>
+        {#if version}<span class="muted small">{t('mobile.settings.version', { version })}</span>{/if}
+      </div>
+    </div>
+    <p class="muted small">{t('mobile.settings.aboutApp')}</p>
+    <p class="small">
+      {t('mobile.settings.company')}<br />
+      <a href={SITE_URL} target="_blank" rel="noopener" onclick={(e) => openLink(e, SITE_URL)}>{t('mobile.settings.site')}</a>
+    </p>
+    <p class="muted small">{t('mobile.settings.license')}</p>
+  </section>
 </div>
 
 {#if asking}
@@ -139,6 +190,50 @@
   section {
     display: grid;
     gap: var(--space-2);
+  }
+
+  .pro {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 48px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: var(--text-s);
+    text-decoration: none;
+  }
+
+  .pro-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .pro-action {
+    flex: none;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .about {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+  }
+
+  .about-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .about-head div {
+    display: grid;
+  }
+
+  .about p {
+    margin: 0;
   }
 
   .row {
