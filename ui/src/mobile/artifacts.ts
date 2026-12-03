@@ -1,14 +1,12 @@
 /**
- * Artifacts (ADR 0049): documents the model on the phone makes with the tool
- * `artifact_create(title, type, content)`. The answer's text keeps a marker where
- * each one was made; the page shows a chip there that opens the document on the
- * full screen. Artifacts stay with the chat on the phone only.
+ * Artifacts (ADR 0049, 0050): documents the model on the phone makes with
+ * `artifact_create` and changes with `artifact_edit`. Each answer keeps the snapshots
+ * it made (`id` + `version`); its text keeps a marker where each one goes, and the page
+ * shows a chip there that opens the document on the full screen. Artifacts stay with
+ * the chat on the phone only.
  */
 import { renderMarkdown } from '../lib/markdown';
 import type { Artifact, Turn } from './api';
-
-/** The only tool the model on the phone has. */
-export const ARTIFACT_TOOL = 'artifact_create';
 
 export type ArtifactFormat = 'html' | 'md' | 'pdf';
 
@@ -38,12 +36,18 @@ export function segments(content: string, artifacts: Artifact[] = []): Segment[]
   return out;
 }
 
+/** `[MD #1 v2: Plan]`: how the model sees a document in the chat. */
+export function label(a: Artifact): string {
+  const id = a.id ? ` #${a.id}${(a.version ?? 1) > 1 ? ` v${a.version}` : ''}` : '';
+  return `[${a.type.toUpperCase()}${id}: ${a.title}]`;
+}
+
 /** The answer as plain text: each marker becomes a short note with the artifact's title. */
 export function plainText(content: string, artifacts: Artifact[] = []): string {
   return content
     .replace(MARKER, (_, i: string) => {
       const a = artifacts[Number(i)];
-      return a ? `[${a.type.toUpperCase()}: ${a.title}]` : '';
+      return a ? label(a) : '';
     })
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -54,13 +58,104 @@ export function plainTurns(messages: Turn[]): Turn[] {
   return messages.map((m) => ({ role: m.role, content: m.artifacts?.length ? plainText(m.content, m.artifacts) : m.content.replace(MARKER, '') }));
 }
 
-/** The `artifact` event of the plugin, checked: anything else is dropped. */
-export function parseArtifact(value: unknown): Artifact | null {
-  if (!value || typeof value !== 'object') return null;
-  const v = value as Record<string, unknown>;
-  if (typeof v.title !== 'string' || typeof v.content !== 'string') return null;
-  if (v.type !== 'html' && v.type !== 'md') return null;
-  return { title: v.title.trim() || 'Dokument', type: v.type, content: v.content };
+/**
+ * Every snapshot in the chat, oldest first, each with an `id` and `version`. Chats from
+ * before ADR 0050 have none: each of their documents gets its own number, version 1.
+ */
+export function allArtifacts(turns: Turn[]): Artifact[] {
+  const out: Artifact[] = [];
+  let ordinal = 0;
+  for (const t of turns) {
+    for (const a of t.artifacts ?? []) {
+      ordinal += 1;
+      out.push({ ...a, id: a.id ?? ordinal, version: a.version ?? 1 });
+    }
+  }
+  return out;
+}
+
+/** The newest version of each document, by id. */
+export function latestArtifacts(turns: Turn[]): Map<number, Artifact> {
+  const map = new Map<number, Artifact>();
+  for (const a of allArtifacts(turns)) {
+    const old = map.get(a.id as number);
+    if (!old || (a.version ?? 1) >= (old.version ?? 1)) map.set(a.id as number, a);
+  }
+  return map;
+}
+
+/** The number for a new document. */
+export function nextArtifactId(turns: Turn[]): number {
+  return Math.max(0, ...allArtifacts(turns).map((a) => a.id ?? 0)) + 1;
+}
+
+/**
+ * The document the model means: a number (`1`, `"#1"`), a title, or with only one
+ * document in the chat, that one.
+ */
+export function findArtifact(turns: Turn[], ref: unknown): Artifact | null {
+  const latest = latestArtifacts(turns);
+  const text = String(ref ?? '').trim();
+  const n = Number(text.replace(/^#/, ''));
+  if (text && Number.isInteger(n) && latest.has(n)) return latest.get(n) ?? null;
+  const byTitle = [...latest.values()].filter((a) => a.title.toLowerCase() === text.toLowerCase());
+  if (byTitle.length === 1) return byTitle[0] ?? null;
+  return latest.size === 1 ? ([...latest.values()][0] ?? null) : null;
+}
+
+/**
+ * `artifact_edit`: replaces `oldText` with `newText` once. Small models drop spaces and
+ * line breaks, so when the exact text is not there, runs of white space match any white
+ * space. Several matches are an error: the model must give more of the text.
+ */
+export function replaceOnce(content: string, oldText: string, newText: string): { content: string } | { error: string } {
+  if (!oldText) return { error: 'old_text is empty' };
+  const exact = count(content, oldText);
+  if (exact === 1) return { content: content.replace(oldText, () => newText) };
+  if (exact > 1) return { error: `old_text occurs ${exact} times; give a longer, unique part of the text` };
+  const words = oldText.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return { error: 'old_text is empty' };
+  const loose = new RegExp(words.map(escapeRegExp).join('\\s+'), 'g');
+  const found = [...content.matchAll(loose)];
+  if (found.length === 1 && found[0]?.index !== undefined) {
+    const at = found[0].index;
+    return { content: content.slice(0, at) + newText + content.slice(at + found[0][0].length) };
+  }
+  if (found.length > 1) return { error: `old_text occurs ${found.length} times; give a longer, unique part of the text` };
+  return { error: 'old_text is not in the document; copy it exactly from the document' };
+}
+
+function count(text: string, part: string): number {
+  let n = 0;
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + part.length)) n += 1;
+  return n;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** The most of one document the model gets to read before an edit. */
+export const MAX_FOCUS_CHARS = 12_000;
+
+/**
+ * For the system instruction: the document the user is most likely talking about, so the
+ * model can edit it (`artifact_edit` needs the exact text). Only one, to spare the context.
+ */
+export function focusNote(turns: Turn[], focusId: number | null): string {
+  const latest = latestArtifacts(turns);
+  if (latest.size === 0) return '';
+  const a = (focusId !== null ? latest.get(focusId) : undefined) ?? [...latest.values()].at(-1);
+  if (!a) return '';
+  const cut = a.content.length > MAX_FOCUS_CHARS;
+  const others = [...latest.values()].filter((x) => x.id !== a.id).map(label);
+  return [
+    `Documents in this chat: ${[label(a), ...others].join(', ')}.`,
+    `The current text of document #${a.id} "${a.title}" (${a.type}, version ${a.version})${cut ? ', cut short' : ''}:`,
+    '<<<',
+    a.content.slice(0, MAX_FOCUS_CHARS),
+    '>>>',
+  ].join('\n');
 }
 
 /** Styles of a Markdown artifact: a white page with margins, like a document. */

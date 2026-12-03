@@ -1079,7 +1079,10 @@
       "deleteFree": "Delete (frees {size})",
       "deleteSure": "Tap again to delete",
       "resume": "Continue ({size} left)",
-      "thinking": "The model is thinking…"
+      "thinking": "The model is thinking…",
+      "reading": "Reading the page…",
+      "web": "Internet: the model may read web pages",
+      "toolCut": "The answer did not fit. Start a new chat or raise the context in the Inspector."
     },
     "welcome": {
       "title": "How do you want to start?",
@@ -1146,7 +1149,7 @@
       "context": "Conversation memory",
       "contextTip": "max_num_tokens: how many tokens the model remembers. More = more phone memory.",
       "artifacts": "Documents",
-      "artifactsTip": "The model can make documents to open and download."
+      "artifactsTip": "The model can make and change documents to open and download."
     },
     "chats": {
       "open": "Your chats",
@@ -1197,7 +1200,12 @@
         "html": "HTML",
         "md": "Markdown",
         "pdf": "PDF"
-      }
+      },
+      "versions": "Document versions",
+      "older": "Older version",
+      "newer": "Newer version",
+      "version": "Version {n} of {total}",
+      "versionShort": "version {n}"
     }
   },
   "decisions": {

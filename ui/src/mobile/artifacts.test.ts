@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { Artifact } from './api';
-import { fileName, htmlToMarkdown, marker, parseArtifact, plainText, plainTurns, segments, toHtml, toMarkdown } from './artifacts';
+import { fileName, htmlToMarkdown, marker, plainText, plainTurns, segments, toHtml, toMarkdown } from './artifacts';
 
 const md: Artifact = { title: 'Plan dnia', type: 'md', content: '# Plan\n\n- kawa\n- praca' };
 const html: Artifact = { title: 'Strona', type: 'html', content: '<html><head><title>Strona</title></head><body><h1>Hej</h1><p>Tekst <b>gruby</b></p></body></html>' };
@@ -25,15 +25,6 @@ describe('artifact markers', () => {
     expect(plainTurns([{ role: 'assistant', content: `x${marker(0)}`, artifacts: [html] }])).toEqual([
       { role: 'assistant', content: 'x\n\n[HTML: Strona]' },
     ]);
-  });
-});
-
-describe('parseArtifact', () => {
-  it('accepts html and md only', () => {
-    expect(parseArtifact({ title: ' T ', type: 'md', content: 'x' })).toEqual({ title: 'T', type: 'md', content: 'x' });
-    expect(parseArtifact({ title: 'T', type: 'pdf', content: 'x' })).toBeNull();
-    expect(parseArtifact({ title: 1, type: 'md', content: 'x' })).toBeNull();
-    expect(parseArtifact(null)).toBeNull();
   });
 });
 

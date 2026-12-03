@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-tool-result"
+description = "Enables the tool_result command without any pre-configured scope."
+commands.allow = ["tool_result"]
+
+[[permission]]
+identifier = "deny-tool-result"
+description = "Denies the tool_result command without any pre-configured scope."
+commands.deny = ["tool_result"]

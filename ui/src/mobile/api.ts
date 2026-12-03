@@ -36,11 +36,15 @@ export interface Turn {
   artifacts?: Artifact[];
 }
 
-/** A document made by the model with `artifact_create` (ADR 0049). */
+/** A document made by the model with `artifact_create` (ADR 0049), one version of it (ADR 0050). */
 export interface Artifact {
   title: string;
   type: 'html' | 'md';
   content: string;
+  /** Number of the document in its chat; versions of one document share it. */
+  id?: number;
+  /** 1 when made, +1 with each `artifact_edit`. */
+  version?: number;
 }
 
 export interface Transcription {

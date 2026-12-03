@@ -3,8 +3,9 @@
  * the Kotlin plugin `localllm` runs it, the phone's Rust side manages the files.
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { inApp, type Artifact, type MobileError, type Turn } from './api';
-import { ARTIFACT_TOOL, parseArtifact, plainTurns } from './artifacts';
+import { inApp, type MobileError, type Turn } from './api';
+import { plainTurns } from './artifacts';
+import { runTool, toolSpecs, type ToolContext, type ToolName } from './tools';
 import { AUTO_PHONE_PARAMS, toWire, type ModelFacts, type PhoneParams } from './localParams';
 
 export interface PhoneModel {
@@ -62,6 +63,29 @@ export interface Bench {
   contextTokens?: number;
 }
 
+/** Tools of one answer (ADR 0050): which ones, how to run them, what to tell the page. */
+export interface AnswerTools {
+  names: ToolName[];
+  context: ToolContext;
+  /** A tool started (e.g. "web_fetch": the page shows "Czytam stronę…"). */
+  onCall?: (name: string) => void;
+  /** Added after the system prompt, e.g. the text of the document to edit. */
+  note?: string;
+}
+
+/**
+ * The tools the model gets: the documents unless the Inspector turned them off, the web
+ * only when the globe button is on. With a JSON schema none: a forced format and a tool
+ * call do not mix.
+ */
+export function chooseTools(params: PhoneParams, web: boolean): ToolName[] {
+  if (params.json_schema?.trim()) return [];
+  const names: ToolName[] = [];
+  if (params.artifacts !== false) names.push('artifact_create', 'artifact_edit');
+  if (web) names.push('web_fetch');
+  return names;
+}
+
 /** The `done` event: timings of one answer, the phone's memory and, where the runtime has it, `bench`. */
 export interface AnswerStats {
   chunks: number;
@@ -76,7 +100,7 @@ export interface AnswerStats {
 type GenerateEvent =
   | { token: string }
   | { thought: true }
-  | { artifact: unknown }
+  | { toolCall: { id: string; name: string; arguments: string } }
   | ({ done: true } & AnswerStats)
   | { cancelled: true }
   | { error: string };
@@ -149,9 +173,9 @@ export const local = {
   },
 
   /**
-   * Answers `prompt` after the earlier turns in `history`; every piece of the
-   * answer goes to `onToken`, each document the model makes to `onArtifact` (ADR 0049).
-   * Resolves with `cancelled` when `cancel()` stopped it.
+   * Answers `prompt` after the earlier turns in `history`; every piece of the answer
+   * goes to `onToken`. A tool the model calls runs here and its result goes back to the
+   * model (ADR 0050). Resolves with `cancelled` when `cancel()` stopped it.
    */
   generate(
     prompt: string,
@@ -159,26 +183,27 @@ export const local = {
     onToken: (text: string) => void,
     onThinking: () => void = () => undefined,
     params: PhoneParams = AUTO_PHONE_PARAMS,
-    onArtifact: (a: Artifact) => void = () => undefined,
+    tools?: AnswerTools,
   ): Promise<{ cancelled: boolean; stats?: AnswerStats }> {
     return new Promise((resolve, reject) => {
       const channel = new Channel<GenerateEvent>();
       channel.onmessage = (m) => {
         if ('token' in m) onToken(m.token);
         else if ('thought' in m) onThinking();
-        else if ('artifact' in m) {
-          const a = parseArtifact(m.artifact);
-          if (a) onArtifact(a);
+        else if ('toolCall' in m) {
+          const call = m.toolCall;
+          tools?.onCall?.(call.name);
+          const run = tools ? runTool(call.name, call.arguments, tools.context) : Promise.resolve({ error: 'no tools' });
+          void run.then((result) => plugin('tool_result', { id: call.id, result: JSON.stringify(result) })).catch(() => undefined);
         }
         else if ('done' in m) resolve({ cancelled: false, stats: m });
         else if ('cancelled' in m) resolve({ cancelled: true });
         else reject(fail('local_failed', m.error));
       };
       const past = plainTurns(history.filter((h) => h.role === 'user' || h.role === 'assistant'));
-      const system = params.system_prompt?.trim() ? params.system_prompt : null;
-      // A JSON schema and a tool call do not mix: with a schema the model gets no tools.
-      const tools = params.artifacts !== false && !params.json_schema?.trim() ? [ARTIFACT_TOOL] : [];
-      plugin('generate', { prompt, system, history: past, params: toWire(params), tools, onEvent: channel }).catch((e) =>
+      const system = [params.system_prompt?.trim(), tools?.note?.trim()].filter(Boolean).join('\n\n') || null;
+      const specs = toolSpecs(tools?.names ?? []);
+      plugin('generate', { prompt, system, history: past, params: toWire(params), tools: specs, onEvent: channel }).catch((e) =>
         reject(fail('local_failed', e)),
       );
     });

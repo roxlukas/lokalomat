@@ -1079,7 +1079,10 @@
       "deleteFree": "Usuń (zwolnisz {size})",
       "deleteSure": "Dotknij ponownie, aby usunąć",
       "resume": "Wznów (zostało {size})",
-      "thinking": "Model myśli…"
+      "thinking": "Model myśli…",
+      "reading": "Czytam stronę…",
+      "web": "Internet: model może czytać strony",
+      "toolCut": "Odpowiedź się nie zmieściła. Zacznij nowy czat albo zwiększ kontekst w Inspektorze."
     },
     "welcome": {
       "title": "Jak chcesz zacząć?",
@@ -1146,7 +1149,7 @@
       "context": "Pamięć rozmowy",
       "contextTip": "max_num_tokens: ile tokenów model pamięta. Więcej = więcej pamięci telefonu.",
       "artifacts": "Dokumenty",
-      "artifactsTip": "Model może tworzyć dokumenty do otwarcia i pobrania."
+      "artifactsTip": "Model może tworzyć i poprawiać dokumenty do otwarcia i pobrania."
     },
     "chats": {
       "open": "Twoje czaty",
@@ -1197,7 +1200,12 @@
         "html": "HTML",
         "md": "Markdown",
         "pdf": "PDF"
-      }
+      },
+      "versions": "Wersje dokumentu",
+      "older": "Starsza wersja",
+      "newer": "Nowsza wersja",
+      "version": "Wersja {n} z {total}",
+      "versionShort": "wersja {n}"
     }
   },
   "decisions": {
