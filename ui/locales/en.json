@@ -315,7 +315,10 @@
       "company": "Company",
       "website": "Website",
       "license": "Licence",
-      "licenseNote": "You may use, change and share the app, also commercially."
+      "licenseNote": "You may use, change and share the app, also commercially.",
+      "gpu": "Graphics card",
+      "vram": "{size} VRAM",
+      "vramShared": "{size} shared memory"
     },
     "version": "Version",
     "desktopOnly": "Available in the desktop app only.",

@@ -463,6 +463,11 @@ pub struct ChatOutcome {
     /// Tokens proposed by the draft model and accepted (ADR 0044).
     pub draft_n: Option<i64>,
     pub draft_accepted: Option<i64>,
+    /// Reading the prompt (`timings.prompt_ms`, `prompt_per_second`) and
+    /// writing the answer (`predicted_ms`), for the stats panel.
+    pub prompt_ms: Option<f64>,
+    pub prompt_per_second: Option<f64>,
+    pub predicted_ms: Option<f64>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -554,6 +559,11 @@ pub struct Delta {
     pub finish_reason: Option<String>,
     pub draft_n: Option<i64>,
     pub draft_accepted: Option<i64>,
+    /// Reading the prompt (`timings.prompt_ms`, `prompt_per_second`) and
+    /// writing the answer (`predicted_ms`), for the stats panel.
+    pub prompt_ms: Option<f64>,
+    pub prompt_per_second: Option<f64>,
+    pub predicted_ms: Option<f64>,
 }
 
 /// Parses one `data:` payload of `/v1/chat/completions` with `stream: true`.
@@ -589,6 +599,9 @@ pub fn parse_event(data: &str) -> Option<Delta> {
         finish_reason: choice["finish_reason"].as_str().map(str::to_owned),
         draft_n: v["timings"]["draft_n"].as_i64(),
         draft_accepted: v["timings"]["draft_n_accepted"].as_i64(),
+        prompt_ms: v["timings"]["prompt_ms"].as_f64(),
+        prompt_per_second: v["timings"]["prompt_per_second"].as_f64(),
+        predicted_ms: v["timings"]["predicted_ms"].as_f64(),
         tool_calls: delta["tool_calls"]
             .as_array()
             .map(|calls| {
@@ -781,6 +794,13 @@ pub async fn stream_chat_at(
                 out.draft_n = delta.draft_n;
                 out.draft_accepted = delta.draft_accepted;
             }
+            if delta.prompt_ms.is_some() {
+                out.prompt_ms = delta.prompt_ms;
+                out.prompt_per_second = delta.prompt_per_second;
+            }
+            if delta.predicted_ms.is_some() {
+                out.predicted_ms = delta.predicted_ms;
+            }
         }
     }
 }
@@ -836,8 +856,12 @@ mod tests {
         assert_eq!(d.content, "Cześć");
         let r = parse_event(r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#).unwrap();
         assert_eq!(r.reasoning, "hmm");
-        let t = parse_event(r#"{"choices":[{"delta":{},"finish_reason":"stop"}],"timings":{"predicted_n":42,"predicted_per_second":55.5}}"#).unwrap();
+        let t = parse_event(r#"{"choices":[{"delta":{},"finish_reason":"stop"}],"timings":{"predicted_n":42,"predicted_per_second":55.5,"prompt_ms":120.5,"prompt_per_second":800.0,"predicted_ms":756.8}}"#).unwrap();
         assert_eq!(t.tokens, Some(42));
+        assert_eq!(
+            (t.prompt_ms, t.prompt_per_second, t.predicted_ms),
+            (Some(120.5), Some(800.0), Some(756.8))
+        );
         assert_eq!(t.tokens_per_second, Some(55.5));
         assert_eq!(t.finish_reason.as_deref(), Some("stop"));
         assert!(parse_event(" [DONE]").unwrap().done);

@@ -315,7 +315,10 @@
       "company": "Firma",
       "website": "Strona",
       "license": "Licencja",
-      "licenseNote": "Możesz używać, zmieniać i rozpowszechniać aplikację, także komercyjnie."
+      "licenseNote": "Możesz używać, zmieniać i rozpowszechniać aplikację, także komercyjnie.",
+      "gpu": "Karta graficzna",
+      "vram": "{size} VRAM",
+      "vramShared": "{size} pamięci wspólnej"
     },
     "version": "Wersja",
     "desktopOnly": "Dostępne tylko w aplikacji desktopowej.",

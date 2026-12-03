@@ -2,6 +2,10 @@
   import { onMount } from 'svelte';
   import Send from '@lucide/svelte/icons/send';
   import Globe from '@lucide/svelte/icons/globe';
+  import ChartColumn from '@lucide/svelte/icons/chart-column';
+  import StatsPanel from '../../mobile/StatsPanel.svelte';
+  import { latestAnswer, messageStats } from '../../lib/chatStats';
+  import { readLocal, writeLocal } from '../../lib/storage';
   import ChatMessage from '../../lib/components/ChatMessage.svelte';
   import ContextRing from '../../lib/components/ContextRing.svelte';
   import SlotHost from '../../lib/components/SlotHost.svelte';
@@ -25,6 +29,19 @@
   let ring = $derived(
     ringState(latestUsage(chat.messages), engines.llama?.loaded?.ctx ?? null, estimateTokens(workshop.prompt)),
   );
+  // Floating stats of the newest answer, like the phone's (ADR 0053).
+  const STATS_KEY = 'lokalsi.chat-stats';
+  let showStats = $state(readLocal<boolean>(STATS_KEY, false) === true);
+  let stats = $derived.by(() => {
+    const m = latestAnswer(chat.messages);
+    return m ? messageStats(m, engines.llama?.installed?.backend ?? null) : null;
+  });
+
+  function toggleStats() {
+    showStats = !showStats;
+    writeLocal(STATS_KEY, showStats);
+  }
+
   let canSend = $derived(options.length > 0 && workshop.prompt.trim().length > 0 && !chat.active);
 
   async function send() {
@@ -95,6 +112,9 @@
   >
     <Globe size={20} aria-hidden="true" />
   </button>
+  <button type="button" class="round" aria-pressed={showStats} aria-label={t('mobile.stats.toggle')} title={t('mobile.stats.toggle')} onclick={toggleStats}>
+    <ChartColumn size={20} aria-hidden="true" />
+  </button>
   {#if ring}<ContextRing {ring} expert={settings.value.expert} />{/if}
 {/snippet}
 
@@ -115,6 +135,7 @@
 {/snippet}
 
 {#snippet controls()}
+  {#if showStats}<div class="stats-float"><StatsPanel {stats} /></div>{/if}
   {#if engineInstall}
     <p class="note note-info setup" role="status">
       {t('chat.preparingEngine', { percent: engineInstall[1] ? Math.round((engineInstall[0] / engineInstall[1]) * 100) : 0 })}
