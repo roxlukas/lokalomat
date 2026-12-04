@@ -76,12 +76,14 @@ async fn main() {
         ctx_size: None,
         ctx_limit: plan.ctx_limit,
         kv_compact: plan.kv_compact,
+        projector: None,
     };
     let messages = [ChatMessage {
         role: "user".into(),
         content: Some("Napisz w Pythonie funkcję, która liczy silnię. Krótko.".into()),
         tool_calls: None,
         tool_call_id: None,
+        images: Vec::new(),
     }];
     let started = std::time::Instant::now();
     let out = llm

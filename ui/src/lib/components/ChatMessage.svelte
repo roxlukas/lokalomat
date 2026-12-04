@@ -13,6 +13,7 @@
   import { storedErrorParams } from '../feedback';
   import SlotHost from './SlotHost.svelte';
   import BuiltinToolCall from './BuiltinToolCall.svelte';
+  import StoredImage from './StoredImage.svelte';
   import { settings } from '../settings.svelte';
   import ArtifactChip from '../artifacts/ArtifactChip.svelte';
   import { segments, type Artifact } from '../artifacts/artifacts';
@@ -96,6 +97,11 @@
 
 {#if message.role === 'user'}
   <article class="user" aria-label={t('chat.you')}>
+    {#if message.images?.length}
+      <div class="images">
+        {#each message.images as img (img.file)}<StoredImage file={img.file} />{/each}
+      </div>
+    {/if}
     <p class="text">{message.content}</p>
     <span class="time">{time(message.created_at)}</span>
   </article>
@@ -177,6 +183,14 @@
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l);
     background: var(--surface-3);
+  }
+
+  .user .images {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
   }
 
   .user .text {

@@ -37,6 +37,8 @@ export interface Turn {
   content: string;
   /** Documents the model made in this answer (ADR 0049); `content` marks where each one goes. */
   artifacts?: Artifact[];
+  /** Images of a user turn (ADR 0054): file names kept by the app (`images.ts`). */
+  images?: string[];
 }
 
 
@@ -101,6 +103,8 @@ export interface ModelOption {
   id: string;
   name: string;
   default: boolean;
+  /** The model sees images (ADR 0054); older computers do not say. */
+  vision?: boolean;
 }
 
 export type Mode = 'chat' | 'stt' | 'tts' | 'image' | 'music' | 'decision';
@@ -184,6 +188,11 @@ export const api = {
 };
 
 const KNOWN = [
+  'no_vision',
+  'image_unsupported',
+  'image_too_large',
+  'image_file',
+  'image_missing',
   'unreachable',
   'local_network',
   'tls',

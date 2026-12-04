@@ -3,6 +3,7 @@
 //! pairing, TLS pinning and the API calls live in `lokalsi_api_gateway::client`.
 
 mod device;
+mod images;
 mod launcher;
 mod phone_llm;
 mod store;
@@ -60,6 +61,8 @@ struct AppState {
     phone_root: std::path::PathBuf,
     /// The answer of the computer that is being streamed (`chat_stream`), for `chat_cancel`.
     chat_cancel: Mutex<Option<CancellationToken>>,
+    /// Images of the phone's chats (ADR 0054).
+    images: images::ImageStore,
 }
 
 impl AppState {
@@ -593,6 +596,24 @@ async fn save_text(file_name: String, content: String, app: tauri::AppHandle) ->
     Ok(saved)
 }
 
+/// Keeps an image of a chat message on the phone; returns its file name (ADR 0054).
+#[tauri::command]
+fn chat_image_save(uri: String, state: State<'_, AppState>) -> Res<String> {
+    state.images.save(&uri).map_err(|code| err(&code, ""))
+}
+
+/// A kept chat image as a `data:` URI.
+#[tauri::command]
+fn chat_image_read(name: String, state: State<'_, AppState>) -> Res<String> {
+    state.images.read(&name).map_err(|code| err(&code, ""))
+}
+
+/// Deletes the chat images no kept chat uses (after a chat is deleted or dropped).
+#[tauri::command]
+fn chat_images_prune(used: Vec<String>, state: State<'_, AppState>) -> usize {
+    state.images.prune(&used.into_iter().collect())
+}
+
 /// `web_fetch` of the model on the phone (ADR 0050): one public page as text; the page
 /// turns it into Markdown. Local-network addresses are refused in `web::fetch`.
 #[tauri::command]
@@ -671,6 +692,7 @@ pub fn run() {
                 creds: Mutex::new(creds),
                 phone_root: dir.join("phone-models"),
                 chat_cancel: Mutex::new(None),
+                images: images::ImageStore::new(&dir),
             });
             app.manage(phone_llm::Downloads::default());
             Ok(())
@@ -709,6 +731,9 @@ pub fn run() {
             save_file,
             save_text,
             web_fetch,
+            chat_image_save,
+            chat_image_read,
+            chat_images_prune,
             voices,
             gallery,
             gallery_thumb,

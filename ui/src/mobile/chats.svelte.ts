@@ -5,6 +5,7 @@
  */
 import { readLocal, writeLocal } from '../lib/storage';
 import type { Turn } from './api';
+import { pruneImages } from './images';
 
 export interface PhoneChat {
   id: string;
@@ -51,8 +52,15 @@ class Chats {
     if (messages.length === 0) return;
     const id = this.currentId ?? newId();
     this.currentId = id;
+    const full = this.list.length >= MAX_CHATS;
     this.list = upsert(this.list, { id, title: titleOf(messages), updated: Date.now(), messages: $state.snapshot(messages) });
     writeLocal(KEY, this.list);
+    // The oldest chat may have dropped out: its images go too (ADR 0054).
+    if (full) this.pruneImages();
+  }
+
+  private pruneImages() {
+    pruneImages([...this.list, { messages: $state.snapshot(this.messages) }]);
   }
 
   open(id: string) {
@@ -71,6 +79,7 @@ class Chats {
     this.list = this.list.filter((c) => c.id !== id);
     writeLocal(KEY, this.list);
     if (this.currentId === id) this.startNew();
+    this.pruneImages();
   }
 
   /** The trash button: the open chat is gone, an empty one takes its place. */

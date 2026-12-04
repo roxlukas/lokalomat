@@ -15,7 +15,7 @@ fn tts_kind(engine: &str) -> WorkKind {
 }
 
 pub fn workload(model: &Model, variant: &Variant) -> Workload {
-    let bytes = variant.total_size();
+    let bytes = variant.weights_size();
     let kind = match model.modality {
         Modality::Llm => WorkKind::Llm,
         Modality::Image => WorkKind::Image,

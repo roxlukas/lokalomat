@@ -43,6 +43,8 @@ export interface PanelView {
   readonly submitIcon: Component<any>;
   /** While an answer streams: a stop button instead of the send button. */
   readonly stop?: { label: string; run: () => void };
+  /** Images pasted into the prompt (Ctrl+V, ADR 0054); text pastes as usual. */
+  readonly pasteImages?: (files: File[]) => void;
   /** Audio dropped on the window (Tauri gives real paths). */
   readonly audioDrop?: { show: boolean; handles: boolean; run: (path: string) => void };
 }

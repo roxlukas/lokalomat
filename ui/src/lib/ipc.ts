@@ -295,6 +295,8 @@ export interface VariantView {
   supported_here: boolean;
   state: VariantState;
   downloaded: number;
+  /** A vision model without its projector yet (ADR 0054): chats, but cannot see images. */
+  projector_missing?: boolean;
 }
 
 export interface ModelView {
@@ -464,6 +466,14 @@ export interface Message {
   /** Draft tokens proposed and accepted (speculative decoding, ADR 0044). */
   draft_n?: number | null;
   draft_accepted?: number | null;
+  /** Images the user attached (ADR 0054). */
+  images?: ChatImage[];
+}
+
+/** One stored chat image (`crates/core/src/chat_images.rs`). */
+export interface ChatImage {
+  file: string;
+  mime: string;
 }
 
 export interface ContextUsage {
@@ -1066,14 +1076,23 @@ export const ipc = {
   renameSession: (id: number, title: string) => call<void>('rename_session', { id, title }),
   pinSession: (id: number, pinned: boolean) => call<void>('pin_session', { id, pinned }),
   deleteSession: (id: number) => call<void>('delete_session', { id }),
-  chatSend: (sessionId: number | null, text: string, model?: { modelId: string; variantId: string }, tools?: ChatTools) =>
+  chatSend: (
+    sessionId: number | null,
+    text: string,
+    model?: { modelId: string; variantId: string },
+    tools?: ChatTools,
+    images?: string[],
+  ) =>
     call<ChatSent>('chat_send', {
       sessionId,
       text,
       modelId: model?.modelId ?? null,
       variantId: model?.variantId ?? null,
       tools: tools ?? null,
+      images: images?.length ? images : null,
     }),
+  /** A stored chat image as a `data:` URI (ADR 0054). */
+  getChatImage: (file: string) => call<string>('get_chat_image', { file }),
   /** Saves an artifact where the user picks; `false` when the dialog was closed (ADR 0051). */
   saveText: (fileName: string, content: string) => call<boolean>('save_text', { fileName, content }),
   chatCancel: (messageId: number) => call<boolean>('chat_cancel', { messageId }),

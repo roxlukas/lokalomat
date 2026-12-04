@@ -251,6 +251,10 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE messages ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]';
     "#,
+    // Images attached to a message, file names in `chat-images/` (ADR 0054)
+    r#"
+    ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 #[derive(Debug, thiserror::Error)]

@@ -297,6 +297,8 @@ pub struct LoadRequest {
     pub ctx_limit: u32,
     /// Compact (q8_0) KV cache, see [`CtxPlan::kv_compact`].
     pub kv_compact: bool,
+    /// Vision projector (`--mmproj`) of a model that can see (ADR 0054).
+    pub projector: Option<PathBuf>,
 }
 
 impl LoadRequest {
@@ -848,6 +850,7 @@ impl EngineService {
     pub async fn restart(self: &Arc<Self>) -> Result<(), (&'static str, String)> {
         let loaded = self.lock().loaded.clone();
         let path = self.lock().server.as_ref().map(|s| s.model_path.clone());
+        let projector = self.lock().loaded_extras.projector.clone();
         self.stop_server().await;
         if let (Some(loaded), Some(path)) = (loaded, path) {
             let req = LoadRequest {
@@ -860,6 +863,7 @@ impl EngineService {
                 ctx_size: Some(loaded.ctx.max(MIN_CTX)),
                 ctx_limit: loaded.ctx,
                 kv_compact: loaded.kv_compact,
+                projector,
             };
             let ctx = req.context(&[]);
             let _guard = self.generation.lock().await;
@@ -1076,6 +1080,7 @@ impl EngineService {
             gpu_layers: params.gpu_layers,
             cpu_threads: params.cpu_threads,
             draft,
+            projector: req.projector.clone(),
         }
     }
 
@@ -1167,7 +1172,7 @@ impl EngineService {
             Ok(all) => all
                 .into_iter()
                 // Earlier turns only; failed/cancelled answers are not fed back to the model.
-                .filter(|m| m.id < message_id && !m.content.is_empty())
+                .filter(|m| m.id < message_id && (!m.content.is_empty() || !m.images.is_empty()))
                 .filter(|m| m.role != Role::Assistant || m.status == MessageStatus::Done)
                 .map(|m| {
                     let role = match m.role {
@@ -1182,7 +1187,22 @@ impl EngineService {
                         builtin::plain_text(&m.content, &artifacts)
                     };
                     earlier_artifacts.extend(artifacts);
-                    ChatMessage::text(role, text)
+                    let mut msg = ChatMessage::text(role, text);
+                    // Images go to a model that can see; others get the text alone (ADR 0054).
+                    if let Some(dir) = &params.images_dir {
+                        let store = lokalsi_core::chat_images::ImageStore::at(dir.clone());
+                        msg.images = m
+                            .images
+                            .iter()
+                            .filter_map(|i| {
+                                store
+                                    .data_uri(&i.file)
+                                    .inspect_err(|e| tracing::warn!(error = %e, "chat image missing, sent without it"))
+                                    .ok()
+                            })
+                            .collect();
+                    }
+                    msg
                 })
                 .collect(),
             Err(e) => {
@@ -1965,6 +1985,7 @@ fn trim_history(convo: &mut Vec<ChatMessage>, policy: ContextOverflow) -> bool {
             + m.tool_calls
                 .as_ref()
                 .map_or(0, |t| t.to_string().chars().count())
+            + m.images.len() * IMAGE_CHARS
     };
     // Starts of turns (user messages) after the leading system messages.
     let head = convo.iter().take_while(|m| m.role == "system").count();
@@ -2000,6 +2021,10 @@ fn trim_history(convo: &mut Vec<ChatMessage>, policy: ContextOverflow) -> bool {
     true
 }
 
+/// An image counted as text when the context is measured: Gemma 4 spends
+/// about 280 tokens on an image, a token is about 4 characters (ADR 0054).
+const IMAGE_CHARS: usize = 1_100;
+
 /// Characters of the system message, the other messages and the tool
 /// definitions of one request, for the context breakdown (ADR 0041).
 fn prompt_shape(convo: &[ChatMessage], tools: &[serde_json::Value]) -> (usize, usize, usize) {
@@ -2008,6 +2033,7 @@ fn prompt_shape(convo: &[ChatMessage], tools: &[serde_json::Value]) -> (usize, u
             + m.tool_calls
                 .as_ref()
                 .map_or(0, |t| t.to_string().chars().count())
+            + m.images.len() * IMAGE_CHARS
     };
     let (system, rest) = match convo.split_first() {
         Some((first, rest)) if first.role == "system" => (len(first), rest),
@@ -2267,6 +2293,7 @@ mod tests {
             ctx_size: None,
             ctx_limit: 8192,
             kv_compact: true,
+            projector: None,
         };
         assert_eq!(req.context(&tools), 8192, "auto is capped by memory");
         req.ctx_size = Some(65536);
@@ -2351,6 +2378,7 @@ mod tests {
             ctx_size: Some(4096),
             ctx_limit: 4096,
             kv_compact: false,
+            projector: None,
         };
         let q = lokalsi_core::decisions::Question {
             id: "q".into(),
@@ -2405,6 +2433,7 @@ mod tests {
             ctx_size: None,
             ctx_limit: DEFAULT_CTX,
             kv_compact: false,
+            projector: None,
         };
         Arc::clone(&s)
             .run_chat(reply.id, req, ChatParams::default())

@@ -56,6 +56,8 @@ pub struct LaunchExtras {
     pub cpu_threads: Option<u32>,
     /// Draft model for speculative decoding (ADR 0044).
     pub draft: Option<DraftLaunch>,
+    /// Vision projector of the model (ADR 0054).
+    pub projector: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +96,9 @@ impl LaunchExtras {
             if let Some(n) = d.n_max {
                 args.extend(["--spec-draft-n-max".to_owned(), n.to_string()]);
             }
+        }
+        if let Some(p) = &self.projector {
+            args.extend(["--mmproj".to_owned(), p.to_string_lossy().into_owned()]);
         }
         args
     }
@@ -324,17 +329,47 @@ fn last_error_line(tail: &str) -> Option<String> {
 // --- chat -----------------------------------------------------------------------
 
 /// One message of the OpenAI-style conversation sent to `llama-server`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     /// Assistant turn that asked for tools: `[{id, type, function: {name, arguments}}]`.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<serde_json::Value>,
     /// Tool result turn: the call it answers.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// Images of a user turn as `data:` URIs (ADR 0054); with any, `content`
+    /// goes out as content parts: the text, then one `image_url` per image.
+    #[serde(skip)]
+    pub images: Vec<String>,
+}
+
+impl Serialize for ChatMessage {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = s.serialize_map(None)?;
+        map.serialize_entry("role", &self.role)?;
+        if self.images.is_empty() {
+            if let Some(c) = &self.content {
+                map.serialize_entry("content", c)?;
+            }
+        } else {
+            let mut parts = Vec::with_capacity(self.images.len() + 1);
+            if let Some(c) = self.content.as_deref().filter(|c| !c.is_empty()) {
+                parts.push(serde_json::json!({ "type": "text", "text": c }));
+            }
+            parts.extend(self.images.iter().map(
+                |url| serde_json::json!({ "type": "image_url", "image_url": { "url": url } }),
+            ));
+            map.serialize_entry("content", &parts)?;
+        }
+        if let Some(t) = &self.tool_calls {
+            map.serialize_entry("tool_calls", t)?;
+        }
+        if let Some(id) = &self.tool_call_id {
+            map.serialize_entry("tool_call_id", id)?;
+        }
+        map.end()
+    }
 }
 
 impl ChatMessage {
@@ -344,6 +379,7 @@ impl ChatMessage {
             content: Some(content.into()),
             tool_calls: None,
             tool_call_id: None,
+            images: Vec::new(),
         }
     }
 
@@ -358,6 +394,7 @@ impl ChatMessage {
                     .collect(),
             )),
             tool_call_id: None,
+            images: Vec::new(),
         }
     }
 
@@ -367,6 +404,7 @@ impl ChatMessage {
             content: Some(content.into()),
             tool_calls: None,
             tool_call_id: Some(call_id.into()),
+            images: Vec::new(),
         }
     }
 }
@@ -404,6 +442,10 @@ pub struct ChatParams {
     /// `{"type": "json_schema", "json_schema": {"schema": …}}` (structured output).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_format: Option<serde_json::Value>,
+    /// Folder with the chat images (ADR 0054); `None` = the model cannot see,
+    /// images stay out of the request. Not sent to the engine.
+    #[serde(skip)]
+    pub images_dir: Option<std::path::PathBuf>,
     /// Built-in tools of this answer (ADR 0051); not sent to the engine.
     #[serde(skip)]
     pub builtin: crate::builtin::BuiltinTools,
@@ -935,6 +977,38 @@ mod tests {
     }
 
     #[test]
+    fn images_go_out_as_content_parts() {
+        let plain = serde_json::to_value(ChatMessage::text("user", "hej")).unwrap();
+        assert_eq!(
+            plain,
+            serde_json::json!({ "role": "user", "content": "hej" })
+        );
+        let mut m = ChatMessage::text("user", "Co to?");
+        m.images = vec!["data:image/png;base64,AAAA".into()];
+        assert_eq!(
+            serde_json::to_value(&m).unwrap(),
+            serde_json::json!({ "role": "user", "content": [
+                { "type": "text", "text": "Co to?" },
+                { "type": "image_url", "image_url": { "url": "data:image/png;base64,AAAA" } }
+            ] })
+        );
+        m.content = Some(String::new());
+        let parts = serde_json::to_value(&m).unwrap()["content"].clone();
+        assert_eq!(parts.as_array().unwrap().len(), 1, "no empty text part");
+        let call = ChatMessage::tool_result("c1", "42");
+        assert_eq!(serde_json::to_value(call).unwrap()["tool_call_id"], "c1");
+    }
+
+    #[test]
+    fn projector_is_passed_as_mmproj() {
+        let extras = LaunchExtras {
+            projector: Some(PathBuf::from("/m/mmproj-F16.gguf")),
+            ..LaunchExtras::default()
+        };
+        assert_eq!(extras.args(), ["--mmproj", "/m/mmproj-F16.gguf"]);
+    }
+
+    #[test]
     fn compact_kv_adds_flash_attention_and_q8_cache() {
         let mut config = ServerConfig {
             binary: PathBuf::from("llama-server"),
@@ -966,6 +1040,7 @@ mod tests {
                 n_min: None,
                 n_max: Some(16),
             }),
+            projector: None,
         };
         let spec = launch_args(&config, 1, "t");
         assert_eq!(

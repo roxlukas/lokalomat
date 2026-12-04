@@ -2697,6 +2697,7 @@ name = "lokalomat-mobile"
 version = "0.2.13"
 dependencies = [
  "base64 0.23.1",
+ "hex",
  "jni 0.21.1",
  "keyring",
  "lokalsi-api-gateway",
@@ -2705,6 +2706,7 @@ dependencies = [
  "ndk-context",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tauri",
  "tauri-build",
  "tauri-plugin-barcode-scanner",
@@ -2752,6 +2754,7 @@ dependencies = [
 name = "lokalsi-core"
 version = "0.2.13"
 dependencies = [
+ "base64 0.23.1",
  "dirs",
  "futures-util",
  "getrandom 0.4.3",

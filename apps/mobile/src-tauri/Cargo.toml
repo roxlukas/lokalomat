@@ -21,6 +21,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tokio.workspace = true
 base64.workspace = true
+sha2.workspace = true
+hex.workspace = true
 lokalsi-api-gateway = { workspace = true, features = ["client"] }
 # Models that run on the phone itself: catalog, download, storage.
 lokalsi-phone-models.workspace = true

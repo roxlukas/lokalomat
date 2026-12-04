@@ -89,3 +89,12 @@ html.pair-scan .app > :not(.screen) {
   color: var(--text-muted);
   font-size: var(--text-m);
 }
+
+/* Images of a question (ADR 0054), above its text. */
+.chat-stream .msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}

@@ -109,6 +109,7 @@ pub fn models_in(
                 ModelOption {
                     default: default.as_deref() == Some(id.as_str()),
                     name: r.display_name(),
+                    vision: r.projector().is_some(),
                     id,
                 }
             })
@@ -163,6 +164,7 @@ pub fn api_err(e: ModeError) -> ApiError {
         | "model_not_installed"
         | "no_cloning_model"
         | "voice_unsupported"
+        | "no_vision"
         | "not_found" => 409,
         "interrupted" => 499,
         _ => 500,
@@ -218,14 +220,20 @@ fn chat_messages(turns: Vec<Turn>, tools: bool) -> Vec<ChatMessage> {
                 content: (!t.content.is_empty()).then_some(t.content),
                 tool_calls: serde_json::to_value(&t.tool_calls).ok(),
                 tool_call_id: None,
+                images: Vec::new(),
             }),
             "tool" if tools => Some(ChatMessage {
                 role: t.role,
                 content: Some(t.content),
                 tool_calls: None,
                 tool_call_id: t.tool_call_id,
+                images: Vec::new(),
             }),
-            "system" | "user" | "assistant" => Some(ChatMessage::text(&t.role, t.content)),
+            "user" => Some(ChatMessage {
+                images: t.images,
+                ..ChatMessage::text("user", t.content)
+            }),
+            "system" | "assistant" => Some(ChatMessage::text(&t.role, t.content)),
             _ => None,
         })
         .collect()
@@ -260,11 +268,7 @@ impl Backend for ModesBackend {
         };
         Box::pin(detached(move |cancel| {
             Box::pin(async move {
-                let msgs: Vec<ChatMessage> = messages
-                    .into_iter()
-                    .filter(|t| matches!(t.role.as_str(), "system" | "user" | "assistant"))
-                    .map(|t| ChatMessage::text(&t.role, t.content))
-                    .collect();
+                let msgs = chat_messages(messages, false);
                 modes
                     .chat(
                         &msgs,

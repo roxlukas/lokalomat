@@ -93,7 +93,16 @@ pub struct ModelFile {
     pub local: Option<String>,
 }
 
+/// Role of a llama.cpp vision projector (ADR 0054).
+pub const ROLE_MMPROJ: &str = "mmproj";
+
 impl ModelFile {
+    /// A file the model also runs without: a vision projector added to an
+    /// installed model later must not make it unusable (ADR 0054).
+    pub fn is_optional(&self) -> bool {
+        self.role.as_deref() == Some(ROLE_MMPROJ)
+    }
+
     pub fn has_valid_sha256(&self) -> bool {
         is_sha256(&self.sha256)
     }
@@ -130,6 +139,16 @@ pub struct Variant {
 impl Variant {
     pub fn total_size(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
+    }
+
+    /// Bytes read for every token: the files without the optional vision
+    /// projector, which only runs on images (ADR 0054).
+    pub fn weights_size(&self) -> u64 {
+        self.files
+            .iter()
+            .filter(|f| !f.is_optional())
+            .map(|f| f.size)
+            .sum()
     }
 }
 

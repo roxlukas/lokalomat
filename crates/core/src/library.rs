@@ -84,6 +84,10 @@ pub struct VariantView {
     pub state: VariantState,
     /// Bytes on disk/downloaded so far for this variant.
     pub downloaded: u64,
+    /// A vision model whose projector is not downloaded yet (ADR 0054): it
+    /// chats, but cannot see images.
+    #[serde(default)]
+    pub projector_missing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,15 +178,16 @@ impl<'a> Library<'a> {
                             d.model_id == model.id && d.variant_id == v.id && d.status.is_pending()
                         })
                         .collect();
-                    let all_installed = v
-                        .files
-                        .iter()
-                        .all(|f| files.iter().any(|i| i.file_path == f.path));
+                    let has =
+                        |f: &crate::catalog::ModelFile| files.iter().any(|i| i.file_path == f.path);
+                    let all_installed = v.files.iter().filter(|f| !f.is_optional()).all(has);
                     let any_installed = v
                         .files
                         .iter()
                         .any(|f| files.iter().any(|i| i.file_path == f.path));
                     let state = variant_state(all_installed, any_installed, &pending);
+                    let projector_missing = state == VariantState::Installed
+                        && v.files.iter().any(|f| f.is_optional() && !has(f));
                     let downloaded = files.iter().map(|f| f.size).sum::<u64>()
                         + pending.iter().map(|d| d.downloaded).sum::<u64>();
                     let fit = budget.map(|b| match model.modality {
@@ -205,6 +210,7 @@ impl<'a> Library<'a> {
                         supported_here: v.platforms.is_empty() || v.platforms.contains(&platform),
                         state,
                         downloaded,
+                        projector_missing,
                     }
                 })
                 .collect();
@@ -870,6 +876,30 @@ mod tests {
             Path::new("D:/Lokalsi/models/whisper-tiny/q8_0")
         );
         assert!(plan.files[0].url.contains("/resolve/"));
+    }
+
+    #[test]
+    fn vision_model_without_projector_stays_installed() {
+        let catalog = Catalog::embedded().unwrap();
+        let db = Db::open_in_memory().unwrap();
+        db.insert_installed_file(&InstalledFile {
+            model_id: "gemma4-e2b".into(),
+            variant_id: "q4_k_m".into(),
+            file_path: "gemma-4-E2B-it-Q4_K_M.gguf".into(),
+            repo: "unsloth/gemma-4-E2B-it-GGUF".into(),
+            local_path: "D:/m/gemma-4-E2B-it-Q4_K_M.gguf".into(),
+            size: 1,
+            sha256: None,
+            source: FileSource::Download,
+        })
+        .unwrap();
+        let list = Library::new(&catalog, &db).list(None, &[], None).unwrap();
+        let model = list.iter().find(|m| m.model.id == "gemma4-e2b").unwrap();
+        assert!(model.model.features.iter().any(|f| f == "vision"));
+        let v = model.variant("q4_k_m").unwrap();
+        assert_eq!(v.state, VariantState::Installed);
+        assert!(v.projector_missing);
+        assert!(!model.variant("q8_0").unwrap().projector_missing);
     }
 
     #[test]

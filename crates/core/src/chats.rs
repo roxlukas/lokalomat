@@ -118,6 +118,9 @@ pub struct Message {
     /// type, content}`, ADR 0051); `content` marks where each one goes.
     #[serde(default = "empty_array")]
     pub artifacts: serde_json::Value,
+    /// Images the user attached (ADR 0054), files in `chat-images/`.
+    #[serde(default)]
+    pub images: Vec<crate::chat_images::ChatImage>,
 }
 
 fn empty_array() -> serde_json::Value {
@@ -175,7 +178,7 @@ pub fn context_breakdown(
     ((prompt_tokens - system - tools).max(0), system, tools)
 }
 
-const MESSAGE_COLUMNS: &str = "id, session_id, role, content, reasoning, model_id, variant_id, status, error, tokens, tokens_per_second, created_at, finished_at, tool_calls, context, draft_n, draft_accepted, artifacts";
+const MESSAGE_COLUMNS: &str = "id, session_id, role, content, reasoning, model_id, variant_id, status, error, tokens, tokens_per_second, created_at, finished_at, tool_calls, context, draft_n, draft_accepted, artifacts, images";
 
 fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -200,6 +203,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         draft_n: r.get(15)?,
         draft_accepted: r.get(16)?,
         artifacts: serde_json::from_str(&r.get::<_, String>(17)?).unwrap_or_else(|_| empty_array()),
+        images: serde_json::from_str(&r.get::<_, String>(18)?).unwrap_or_default(),
     })
 }
 
@@ -433,6 +437,34 @@ impl<'a> Chats<'a> {
     }
 
     /// The documents of an answer (ADR 0051), all of them each time.
+    /// Images attached to a user message (ADR 0054).
+    pub fn save_images(
+        &self,
+        id: i64,
+        images: &[crate::chat_images::ChatImage],
+    ) -> Result<(), DbError> {
+        let json = serde_json::to_string(images).unwrap_or_else(|_| "[]".into());
+        self.db.conn().execute(
+            "UPDATE messages SET images = ?2 WHERE id = ?1",
+            params![id, json],
+        )?;
+        Ok(())
+    }
+
+    /// Every image file some message still uses.
+    pub fn used_images(&self) -> Result<std::collections::HashSet<String>, DbError> {
+        let conn = self.db.conn();
+        let mut stmt = conn.prepare("SELECT images FROM messages WHERE images != '[]'")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut used = std::collections::HashSet::new();
+        for json in rows {
+            let list: Vec<crate::chat_images::ChatImage> =
+                serde_json::from_str(&json?).unwrap_or_default();
+            used.extend(list.into_iter().map(|i| i.file));
+        }
+        Ok(used)
+    }
+
     pub fn save_artifacts(&self, id: i64, artifacts: &serde_json::Value) -> Result<(), DbError> {
         self.db.conn().execute(
             "UPDATE messages SET artifacts = ?2 WHERE id = ?1",
@@ -577,5 +609,29 @@ mod tests {
     fn titles_are_short_first_lines() {
         assert_eq!(title_from("\n  Napisz wiersz\nо kotach"), "Napisz wiersz");
         assert_eq!(title_from(&"a".repeat(80)).chars().count(), 61);
+    }
+
+    #[test]
+    fn images_are_stored_with_the_message() {
+        use crate::chat_images::ChatImage;
+        let db = Db::open_in_memory().unwrap();
+        let chats = Chats::new(&db);
+        let s = chats.create_session("Obraz").unwrap();
+        let m = chats
+            .add_message(s.id, Role::User, "Co to?", None, MessageStatus::Done)
+            .unwrap();
+        assert!(m.images.is_empty());
+        let img = ChatImage {
+            file: format!("{}.png", "a".repeat(64)),
+            mime: "image/png".into(),
+        };
+        chats.save_images(m.id, std::slice::from_ref(&img)).unwrap();
+        assert_eq!(
+            chats.message(m.id).unwrap().unwrap().images,
+            std::slice::from_ref(&img)
+        );
+        assert!(chats.used_images().unwrap().contains(&img.file));
+        chats.delete_session(s.id).unwrap();
+        assert!(chats.used_images().unwrap().is_empty());
     }
 }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lokalsi_core::catalog::Modality;
+use lokalsi_core::chat_images::ImageStore;
 use lokalsi_core::chats::{Chats, Message, MessageStatus, Role, Session, title_from};
 use lokalsi_core::library::Library;
 use lokalsi_core::model_params::{ModelParams, ModelParamsError, ModelSettings, Preset};
@@ -206,7 +207,24 @@ pub fn pin_session(id: i64, pinned: bool, state: State<'_, AppState>) -> Res<()>
 #[tauri::command]
 pub fn delete_session(id: i64, state: State<'_, AppState>) -> Res<()> {
     tracing::debug!(command = "delete_session", id);
-    Chats::new(&state.db).delete_session(id).map_err(db_err)
+    let chats = Chats::new(&state.db);
+    chats.delete_session(id).map_err(db_err)?;
+    // Images no other chat uses go with it (ADR 0054).
+    match chats.used_images() {
+        Ok(used) => {
+            ImageStore::new(&state.home).remove_unused(&used);
+        }
+        Err(e) => tracing::warn!(error = %e, "cannot list chat images in use"),
+    }
+    Ok(())
+}
+
+/// An image of a chat message as a `data:` URI (ADR 0054).
+#[tauri::command]
+pub fn get_chat_image(file: String, state: State<'_, AppState>) -> Res<String> {
+    ImageStore::new(&state.home)
+        .data_uri(&file)
+        .map_err(|e| CmdError::new(e.code(), e.to_string()))
 }
 
 // --- chat ------------------------------------------------------------------------------------
@@ -217,23 +235,35 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
     let lib = Library::new(&state.catalog, &state.db);
     let defaults = state.db.default_models().map_err(db_err)?;
     let installed = state.db.installed_files().map_err(db_err)?;
+    // Installed: every file except an optional vision projector (ADR 0054).
+    let is_installed = |m: &lokalsi_core::catalog::Model, v: &lokalsi_core::catalog::Variant| {
+        v.files.iter().filter(|f| !f.is_optional()).all(|f| {
+            installed
+                .iter()
+                .any(|i| i.model_id == m.id && i.variant_id == v.id && i.file_path == f.path)
+        })
+    };
+    let models = lib.all_models().unwrap_or_default();
     let (model_id, variant_id) = match requested {
         Some(m) => m,
+        // The default only while it is installed, as the chat page picks it.
         None => defaults
             .into_iter()
-            .find(|(modality, _, _)| modality == Modality::Llm.as_str())
+            .find(|(modality, m, v)| {
+                modality == Modality::Llm.as_str()
+                    && models.iter().any(|(model, _)| {
+                        &model.id == m
+                            && model.variant(v).is_some_and(|var| is_installed(model, var))
+                    })
+            })
             .map(|(_, m, v)| (m, v))
             .or_else(|| {
-                lib.all_models().ok()?.into_iter().find_map(|(m, _)| {
+                models.iter().find_map(|(m, _)| {
                     (m.modality == Modality::Llm).then_some(())?;
-                    m.variants.iter().find_map(|v| {
-                        let all = v.files.iter().all(|f| {
-                            installed.iter().any(|i| {
-                                i.model_id == m.id && i.variant_id == v.id && i.file_path == f.path
-                            })
-                        });
-                        all.then(|| (m.id.clone(), v.id.clone()))
-                    })
+                    m.variants
+                        .iter()
+                        .find(|v| is_installed(m, v))
+                        .map(|v| (m.id.clone(), v.id.clone()))
                 })
             })
             .ok_or_else(|| CmdError::new("no_model", "no chat model installed"))?,
@@ -270,6 +300,19 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
     let plan = lokalsi_engines::service::ctx_plan(budget_mb, variant.memory_estimate_mb);
     let path = PathBuf::from(&local.local_path);
     let ctx_size = lokalsi_engines::service::chosen_ctx(ctx_size, &path);
+    // A model that can see loads its projector when it is downloaded (ADR 0054).
+    let projector = model
+        .features
+        .iter()
+        .any(|f| f == "vision")
+        .then(|| variant.files.iter().find(|f| f.is_optional()))
+        .flatten()
+        .and_then(|f| {
+            installed.iter().find(|i| {
+                i.model_id == model.id && i.variant_id == variant.id && i.file_path == f.path
+            })
+        })
+        .map(|i| PathBuf::from(&i.local_path));
     Ok(LoadRequest {
         model_id: model.id.clone(),
         variant_id: variant.id.clone(),
@@ -280,6 +323,7 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
         ctx_size,
         ctx_limit: plan.ctx_limit,
         kv_compact: plan.kv_compact,
+        projector,
     })
 }
 
@@ -299,15 +343,19 @@ pub fn chat_send(
     model_id: Option<String>,
     variant_id: Option<String>,
     tools: Option<lokalsi_engines::builtin::BuiltinTools>,
+    images: Option<Vec<String>>,
     state: State<'_, AppState>,
 ) -> Res<ChatSent> {
     let text = text.trim().to_owned();
+    let images = images.unwrap_or_default();
     tracing::debug!(
         command = "chat_send",
         ?session_id,
         chars = text.chars().count(),
+        images = images.len(),
         ?model_id
     );
+    // An image alone comes with the UI's "Describe this image." as the text.
     if text.is_empty() {
         return Err(CmdError::new("empty", "empty message"));
     }
@@ -318,6 +366,13 @@ pub fn chat_send(
         ));
     }
     let model = resolve_model(&state, model_id.zip(variant_id))?;
+    if !images.is_empty() && model.projector.is_none() {
+        return Err(CmdError::new("no_vision", "the model cannot see images"));
+    }
+    let store = ImageStore::new(&state.home);
+    let saved = store
+        .save_all(&images)
+        .map_err(|e| CmdError::new(e.code(), e.to_string()))?;
     let chats = Chats::new(&state.db);
     let session = match session_id {
         Some(id) => chats
@@ -326,9 +381,13 @@ pub fn chat_send(
             .ok_or_else(|| CmdError::new("not_found", "session"))?,
         None => chats.create_session(&title_from(&text)).map_err(db_err)?,
     };
-    let user = chats
+    let mut user = chats
         .add_message(session.id, Role::User, &text, None, MessageStatus::Done)
         .map_err(db_err)?;
+    if !saved.is_empty() {
+        chats.save_images(user.id, &saved).map_err(db_err)?;
+        user.images = saved;
+    }
     let assistant = chats
         .add_message(
             session.id,
@@ -346,6 +405,7 @@ pub fn chat_send(
             artifacts: true,
             ..Default::default()
         }),
+        images_dir: model.projector.is_some().then(|| store.dir().to_path_buf()),
         ..ChatParams::default()
     };
     tauri::async_runtime::spawn(async move { service.run_chat(id, model, params).await });
