@@ -48,6 +48,7 @@ pub struct PhoneModelView {
     min_ram_mb: u64,
     recommended: bool,
     thinks: bool,
+    vision: bool,
     fit: Option<Fit>,
     installed: bool,
     /// Bytes of an interrupted download (0 = none).
@@ -169,6 +170,7 @@ pub fn phone_models(state: State<'_, AppState>, downloads: State<'_, Downloads>)
             min_ram_mb: m.min_ram_mb,
             recommended: m.recommended,
             thinks: m.thinks,
+            vision: m.vision,
         })
         .collect();
     PhoneModels { ram_mb, models }

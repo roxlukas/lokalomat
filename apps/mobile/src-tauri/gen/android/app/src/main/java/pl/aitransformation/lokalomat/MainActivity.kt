@@ -3,6 +3,7 @@ package pl.aitransformation.lokalomat
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
@@ -10,6 +11,11 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     askForLocalNetwork()
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    SystemInsets(webView).attach()
   }
 
   /** Android 17 (API 37) blocks connections to the local network unless the

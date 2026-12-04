@@ -29,6 +29,10 @@ describe('tool specs', () => {
     expect(chooseTools({ ...AUTO_PHONE_PARAMS, artifacts: false }, true)).toEqual(['web_fetch']);
     expect(chooseTools({ ...AUTO_PHONE_PARAMS, json_schema: '{}' }, true)).toEqual([]);
   });
+
+  it('gives no tools to a shared item: its summary shows in the chat, not as a document', () => {
+    expect(chooseTools(AUTO_PHONE_PARAMS, true, true)).toEqual([]);
+  });
 });
 
 describe('artifact_create', () => {

@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
 import android.os.SystemClock
+import android.util.Base64
 import app.tauri.Logger
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -18,6 +19,7 @@ import app.tauri.plugin.Plugin
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -61,6 +63,9 @@ class LoadArgs {
 
     /** Context window in tokens; null = the model's own. */
     var contextTokens: Int? = null
+
+    /** Load the model's image part too (ADR 0054); the catalog says which models have one. */
+    var vision: Boolean = false
 }
 
 /** One update of the download notification, sent by the Rust side (ADR 0048). */
@@ -83,12 +88,18 @@ class HistoryItem {
     /** "user" or "assistant" */
     lateinit var role: String
     lateinit var content: String
+
+    /** Images of a user turn as `data:image/…;base64,…` (ADR 0054). */
+    var images: Array<String> = emptyArray()
 }
 
 @InvokeArg
 class GenerateArgs {
     lateinit var prompt: String
     var system: String? = null
+
+    /** Images that go with [prompt], as `data:` URIs (ADR 0054). */
+    var images: Array<String> = emptyArray()
 
     /** Earlier turns of this chat; the plugin keeps no conversation between calls. */
     var history: Array<HistoryItem> = emptyArray()
@@ -180,6 +191,9 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
     private var backendName = "cpu"
     @Volatile private var loaded: LoadedModel? = null
 
+    /** Where the loaded model reads images: "gpu", "cpu" or null (text only). */
+    @Volatile private var visionName: String? = null
+
     /** Load, unload and destroy run one at a time, so one never closes an engine another just made. */
     private val lifecycle = Mutex()
 
@@ -196,6 +210,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
         val old = engine
         engine = null
         loaded = null
+        visionName = null
         old?.close()
     }
 
@@ -298,11 +313,53 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }.onFailure { Logger.warn("localllm: no benchmark info: ${it.javaClass.simpleName}") }.getOrNull()
 
+    private fun engineConfig(args: LoadArgs, vision: Backend?) = EngineConfig(
+        modelPath = args.path,
+        backend = if (args.backend == "gpu") Backend.GPU() else Backend.CPU(threadCount = args.threads),
+        visionBackend = vision,
+        maxNumTokens = args.contextTokens,
+        cacheDir = activity.cacheDir.path,
+    )
+
+    /**
+     * Starts the engine. A model with images tries its image part on the GPU, then on the
+     * CPU; if neither starts, the model still loads for text. Returns where images run.
+     */
+    private fun open(args: LoadArgs): Pair<Engine, String?> {
+        if (args.vision) {
+            for ((name, backend) in listOf("gpu" to { Backend.GPU() }, "cpu" to { Backend.CPU(threadCount = args.threads) })) {
+                val e = Engine(engineConfig(args, backend()))
+                try {
+                    e.initialize()
+                    return e to name
+                } catch (t: Throwable) {
+                    Logger.warn("localllm: images on $name unavailable: ${t.javaClass.simpleName}")
+                    runCatching { e.close() }
+                }
+            }
+        }
+        val e = Engine(engineConfig(args, null))
+        e.initialize()
+        return e to null
+    }
+
+    /** A `data:image/…;base64,…` URI as an image for the model. */
+    private fun image(uri: String): Content {
+        val data = uri.substringAfter(";base64,", "")
+        require(uri.startsWith("data:image/") && data.isNotEmpty()) { "image_unsupported" }
+        return Content.ImageBytes(Base64.decode(data, Base64.DEFAULT))
+    }
+
+    /** Text with its images (images first, as the model expects). */
+    private fun withImages(text: String, images: Array<String>): Contents =
+        Contents.of(images.map { image(it) } + Content.Text(text))
+
     @Command
     fun status(invoke: Invoke) {
         invoke.resolve(JSObject().apply {
             put("loaded", engine != null)
             put("backend", backendName)
+            put("vision", visionName)
             put("memory", memory())
         })
     }
@@ -315,23 +372,16 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
             try {
                 stopAndClose()
                 val started = SystemClock.elapsedRealtime()
-                val backend = if (args.backend == "gpu") Backend.GPU() else Backend.CPU(threadCount = args.threads)
-                val config = EngineConfig(
-                    modelPath = args.path,
-                    backend = backend,
-                    maxNumTokens = args.contextTokens,
-                    cacheDir = activity.cacheDir.path,
-                )
-                val e = Engine(config)
-                e.initialize()
+                val (e, vision) = open(args)
                 val model = describe(args.path)
                 engine = e
                 loaded = model
                 backendName = args.backend
+                visionName = vision
                 val ms = SystemClock.elapsedRealtime() - started
                 Logger.info(
                     "localllm: loaded in $ms ms, backend ${args.backend}, threads ${args.threads ?: "auto"}, " +
-                        "context ${args.contextTokens ?: "auto"}"
+                        "context ${args.contextTokens ?: "auto"}, images ${vision ?: "off"}"
                 )
                 invoke.resolve(JSObject().apply {
                     put("loadMs", ms)
@@ -346,6 +396,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                         put("thinking", model.thinking)
                         put("speculative", model.speculative)
                         model.maxContext?.let { put("maxContext", it) }
+                        put("vision", vision != null)
                     })
                 })
             } catch (t: Throwable) {
@@ -376,8 +427,14 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
             var peakPss = 0L
             try {
                 previous?.cancelAndJoin()
+                val imageCount = args.images.size + args.history.sumOf { it.images.size }
+                if (imageCount > 0 && visionName == null) throw IllegalStateException("no_vision")
                 val past = args.history.map {
-                    if (it.role == "assistant") Message.model(it.content) else Message.user(it.content)
+                    when {
+                        it.role == "assistant" -> Message.model(it.content)
+                        it.images.isNotEmpty() -> Message.user(withImages(it.content, it.images))
+                        else -> Message.user(it.content)
+                    }
                 }
                 val system = args.system?.let { Contents.of(it) }
                 val p = args.params
@@ -404,6 +461,7 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                     "schema".takeIf { schema != null },
                     "template".takeIf { template != null },
                     "speculative".takeIf { speculative != null },
+                    "images($imageCount)".takeIf { imageCount > 0 },
                 )
                 val toolBridge = ToolBridge(channel)
                 bridge = toolBridge
@@ -426,8 +484,9 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                 var stats: JSObject? = null
                 conversation.use { c ->
                     active = c
+                    val question = if (args.images.isEmpty()) Contents.of(args.prompt) else withImages(args.prompt, args.images)
                     c.sendMessageAsync(
-                        args.prompt,
+                        question,
                         repetitionPenaltyConfig = penalty,
                         noRepeatNgramConfig = ngram,
                         suppressTokensConfig = suppress,
@@ -484,6 +543,19 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(ToolResultArgs::class.java)
         val waiting = bridge?.answer(args.id, args.result) ?: false
         invoke.resolve(JSObject().apply { put("accepted", waiting) })
+    }
+
+    /**
+     * What was shared with "Podsumuj w lokalnym AI" since the last call (ADR 0054):
+     * `{ text?, image? }` (image as a `data:` URI), or `{}` when nothing waits.
+     */
+    @Command
+    fun takeShared(invoke: Invoke) {
+        val item = SharedInbox.take()
+        invoke.resolve(JSObject().apply {
+            item?.text?.let { put("text", it) }
+            item?.image?.let { put("image", it) }
+        })
     }
 
     /** Opens the system print dialog for an artifact; "Zapisz jako PDF" there makes the file. */

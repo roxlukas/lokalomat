@@ -206,8 +206,9 @@
     flex-direction: column;
     gap: var(--space-3);
     width: min(85vw, 340px);
-    padding: max(var(--space-8), env(safe-area-inset-top, 0px)) var(--space-4)
-      max(var(--space-4), env(safe-area-inset-bottom, 0px));
+    padding: max(var(--space-8), var(--safe-top)) var(--space-4)
+      max(var(--space-4), var(--safe-bottom))
+      max(var(--space-4), var(--safe-left));
     border-right: 1px solid var(--border);
     background: var(--surface);
     box-shadow: var(--shadow);

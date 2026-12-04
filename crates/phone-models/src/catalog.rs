@@ -102,6 +102,11 @@ pub struct PhoneModel {
     /// The phone chat hides that part.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub thinks: bool,
+    /// The model file can read images (ADR 0054): the phone loads its image part
+    /// and the chat shows the "+" button. If loading that part fails, the model
+    /// still answers text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vision: bool,
     pub file: PhoneFile,
 }
 

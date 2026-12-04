@@ -37,13 +37,18 @@ What we have today:
 ### 1. Share target on Android
 
 1. **A second activity, `ShareActivity`, labelled "Podsumuj w lokalnym AI".**
-   - Intent filter `ACTION_SEND` for `text/plain` and `image/*`.
-   - Its own label, so the share sheet shows the action, not just "Lokalomat".
-   - It hands the shared item to the main app (`MainActivity`, single task) and closes.
-   - The phone app reads the item through a new `localllm` plugin command
-     `take_shared()` → `{ kind: "url" | "text" | "image", text?, imagePath? }`.
-     An image is copied from the content `Uri` into the app's cache first; the `Uri`
-     permission does not outlive the share.
+   - It lives in the `localllm` plugin (its manifest is merged into the app), with
+     intent filters `ACTION_SEND` for `text/plain` and `image/*`, and `ACTION_PROCESS_TEXT`.
+   - Its own label (plugin `strings.xml`, Polish in `values-pl`), so the share sheet shows
+     the action, not just "Lokalomat". It has no screen of its own.
+   - It keeps the shared item in memory (`SharedInbox`), opens the app through its
+     launcher entry (single task) and closes.
+   - The page takes the item with a new `localllm` command `take_shared()` →
+     `{ text?, image? }` when it starts and each time it comes back on screen; the page
+     sorts the text into a link or a text (§1.2).
+   - An image is read in `ShareActivity` itself, because the `Uri` permission does not
+     outlive the share: decoded upright (Android 9+), its long edge cut to 2048 px, sent as
+     a `data:` URI; the page scales it again like an attached image (§2.4).
 2. **What counts as a link.** A `text/plain` share whose trimmed text is one `http(s)` URL,
    or a short text (≤ 300 chars) with exactly one URL (Chrome sends "title + URL"), is a
    link. Anything else is text.
@@ -57,12 +62,20 @@ What we have today:
    message with a button to download a model.
 5. **Where the answer shows** (owner, B): a new chat on the
    phone, titled from the link / text / "Image", with the shared item as the first
-   message. The user can ask follow-up questions right there.
+   message. The user can ask follow-up questions right there. The first message keeps the
+   whole prompt (request + page or text) for the model and a short `label` (the link, the
+   start of the text) that the chat shows and names the chat with. An image needs a model
+   that sees: the phone's own one, else the computer (`no_vision` from a computer whose
+   model does not see). With no model anywhere, the list of phone models opens and the
+   item waits until one is downloaded. The first question of a shared item goes without
+   tools (owner, 2026-12-04: the summary shows in the chat, never as a document); follow-up
+   questions in that chat get the usual tools.
 6. **Selected-text menu (`ACTION_PROCESS_TEXT`)** (owner, C: yes). "Podsumuj w lokalnym
    AI" also shows in the menu after selecting text in any app; it reuses the text flow.
-7. **Privacy.** Nothing leaves the phone except the page fetch for a link (the same
-   consent as `web_fetch` today: the first link asks once) and, if chosen, the chat with
-   the paired computer on the local network. Shared contents are never logged
+7. **Privacy.** Nothing leaves the phone except the page fetch for a link and, if chosen,
+   the chat with the paired computer on the local network. The phone reads the page itself
+   (`web_fetch`, same limits); sharing a link with this action is the request to read it,
+   so there is no extra question. Shared contents are never logged
    (`loggable_content`); logs say only the kind and the length.
 
 ### 2. Images in chat (desktop and phone)
@@ -89,8 +102,11 @@ What we have today:
      model without a loaded projector answers `no_vision`. `ModelOption.vision` tells
      the phone which of the computer's models see; the phone sends the newest 16
      images of the chat.
-   - Phone model: LiteRT-LM `Contents.of(Content.ImageFile(path), Content.Text(…))`,
-     with the vision backend set in `EngineConfig` (exact API per §4).
+   - Phone model: LiteRT-LM `Contents.of(Content.ImageBytes(…), Content.Text(…))` on
+     user turns. `"vision": true` in `phone-models.json` makes the phone load the model
+     with `EngineConfig.visionBackend` GPU, then CPU; if neither starts, the model loads
+     for text only, reports `vision: false` and the chat hides the image controls for
+     it. The newest 4 images of the chat go to the model (small context, phone memory).
 4. **Size.** The UI scales an image so its long edge is at most 1024 px and re-encodes it
    as JPEG (PNG kept for images with transparency) before it is attached. That keeps the
    request small and the model's image tokens bounded. Max 4 images per message.

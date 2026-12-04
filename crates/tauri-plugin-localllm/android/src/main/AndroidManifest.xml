@@ -16,5 +16,31 @@
             android:name="pl.lokalsi.localllm.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- "Podsumuj w lokalnym AI" in the share sheet and the selected-text menu
+             (ADR 0054): reads the item, opens the app and closes; no screen of its own. -->
+        <activity
+            android:name="pl.lokalsi.localllm.ShareActivity"
+            android:label="@string/localllm_share_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

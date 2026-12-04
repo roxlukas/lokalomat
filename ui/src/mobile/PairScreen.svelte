@@ -204,8 +204,10 @@
     display: flex;
     flex-direction: column;
     min-height: 100%;
-    padding: max(var(--space-8), env(safe-area-inset-top, 0px)) var(--space-4)
-      max(var(--space-4), env(safe-area-inset-bottom, 0px));
+    padding: max(var(--space-8), var(--safe-top))
+      max(var(--space-4), var(--safe-right))
+      max(var(--space-4), var(--safe-bottom))
+      max(var(--space-4), var(--safe-left));
   }
 
   .screen.overlay {

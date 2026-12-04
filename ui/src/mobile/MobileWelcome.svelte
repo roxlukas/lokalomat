@@ -33,7 +33,7 @@
     align-content: center;
     gap: var(--space-4);
     min-height: 100%;
-    padding: var(--space-6) var(--space-4) max(var(--space-6), env(safe-area-inset-bottom, 0px));
+    padding: var(--space-6) var(--space-4) max(var(--space-6), var(--safe-bottom));
   }
 
   .brand {

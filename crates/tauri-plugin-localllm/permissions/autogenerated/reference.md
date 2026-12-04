@@ -13,6 +13,7 @@ Run the on-phone chat model
 - `allow-request-permissions`
 - `allow-print-pdf`
 - `allow-tool-result`
+- `allow-take-shared`
 
 ## Permission Table
 
@@ -201,6 +202,32 @@ Enables the status command without any pre-configured scope.
 <td>
 
 Denies the status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:allow-take-shared`
+
+</td>
+<td>
+
+Enables the take_shared command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:deny-take-shared`
+
+</td>
+<td>
+
+Denies the take_shared command without any pre-configured scope.
 
 </td>
 </tr>

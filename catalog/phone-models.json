@@ -21,6 +21,7 @@
       },
       "min_ram_mb": 5000,
       "recommended": true,
+      "vision": true,
       "file": {
         "repo": "litert-community/gemma-4-E2B-it-litert-lm",
         "path": "gemma-4-E2B-it.litertlm",
@@ -48,6 +49,7 @@
         "url": "https://www.apache.org/licenses/LICENSE-2.0"
       },
       "min_ram_mb": 10000,
+      "vision": true,
       "file": {
         "repo": "litert-community/gemma-4-E4B-it-litert-lm",
         "path": "gemma-4-E4B-it.litertlm",
