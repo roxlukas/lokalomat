@@ -1,8 +1,19 @@
-/* Phone app only (ui/mobile.html). Android draws the app under the status bar
-   and the camera cut-out, and the WebView reports no safe-area inset there, so
-   keep at least 32px clear at the top. */
+/* Phone app only (ui/mobile.html). Android draws the app under the status bar,
+   the navigation bar and the camera cut-out, but the WebView reports no
+   safe-area inset there. MainActivity hands the real ones over as --inset-*
+   (ADR 0055); --safe-* is what the screens use. At the top keep at least 32px
+   clear in case they never arrive. */
+:root {
+  --safe-top: max(var(--inset-top, 0px), env(safe-area-inset-top, 0px));
+  --safe-right: max(var(--inset-right, 0px), env(safe-area-inset-right, 0px));
+  --safe-bottom: max(var(--inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --safe-left: max(var(--inset-left, 0px), env(safe-area-inset-left, 0px));
+}
+
 body {
-  padding-top: max(var(--space-8), env(safe-area-inset-top, 0px));
+  padding-top: max(var(--space-8), var(--safe-top));
+  padding-right: var(--safe-right);
+  padding-left: var(--safe-left);
 }
 
 /* Pairing: the camera is drawn behind the (transparent) WebView. */

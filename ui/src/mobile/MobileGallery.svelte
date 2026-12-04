@@ -414,7 +414,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: max(var(--space-8), env(safe-area-inset-top, 0px)) var(--space-4) var(--space-6);
+    padding: max(var(--space-8), var(--safe-top)) max(var(--space-4), var(--safe-right))
+      max(var(--space-6), var(--safe-bottom)) max(var(--space-4), var(--safe-left));
     background: var(--bg);
     overflow-y: auto;
   }

@@ -161,7 +161,8 @@
     display: grid;
     align-content: start;
     gap: var(--space-4);
-    padding: 0 var(--space-4) max(var(--space-6), env(safe-area-inset-bottom, 0px));
+    padding: 0 max(var(--space-4), var(--safe-right)) max(var(--space-6), var(--safe-bottom))
+      max(var(--space-4), var(--safe-left));
     overflow-y: auto;
     background: var(--bg);
   }
@@ -174,7 +175,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: max(var(--space-8), env(safe-area-inset-top, 0px)) 0 var(--space-2);
+    padding: max(var(--space-8), var(--safe-top)) 0 var(--space-2);
     background: var(--bg);
   }
 
@@ -284,7 +285,7 @@
     display: grid;
     gap: var(--space-3);
     width: 100%;
-    padding: var(--space-5) var(--space-4) max(var(--space-6), env(safe-area-inset-bottom, 0px));
+    padding: var(--space-5) var(--space-4) max(var(--space-6), var(--safe-bottom));
     border-top: 1px solid var(--border);
     border-radius: var(--radius-l) var(--radius-l) 0 0;
     background: var(--surface);

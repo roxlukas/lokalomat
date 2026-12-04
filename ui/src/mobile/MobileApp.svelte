@@ -824,7 +824,7 @@
 
   /* No tab bar below on the phone chat: keep the input clear of the system bar. */
   main.solo {
-    padding-bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px));
+    padding-bottom: max(var(--space-3), var(--safe-bottom));
   }
 
   .panel {
@@ -884,7 +884,7 @@
     grid-auto-flow: column;
     border-top: 1px solid var(--border);
     background: var(--surface);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom);
   }
 
   nav button {
