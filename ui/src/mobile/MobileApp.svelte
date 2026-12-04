@@ -48,6 +48,7 @@
   import PairScreen from './PairScreen.svelte';
   import { allArtifacts, focusNote, marker, plainText, plainTurns, type Artifact } from '../lib/artifacts/artifacts';
   import { source } from './source.svelte';
+  import { MAX_SHARED_CHARS, share, sharedQuestion, takeShared, type SharedItem, type SharedQuestion } from './share.svelte';
   import Spinner from './Spinner.svelte';
 
   const WEB_KEY = 'lokalsi.mobile.web';
@@ -135,7 +136,60 @@
     if (status.paired) finishOnboarding();
     if (status.paired && where === 'computer') void connect();
     document.addEventListener('visibilitychange', onVisibility);
+    void checkShared();
   });
+
+  /**
+   * "Podsumuj w lokalnym AI" (ADR 0054): the phone's own model answers when it has one
+   * (one that sees, for an image), else the paired computer; with neither, the list of
+   * models opens and the item waits there.
+   */
+  async function checkShared() {
+    const item = await takeShared().catch(() => null);
+    if (!item) return;
+    settings = false;
+    pairing = false;
+    tab = 'chat';
+    const ready = source.localAvailable ? ((await local.models().catch(() => null))?.models.filter((m) => m.installed) ?? []) : [];
+    const here = item.kind === 'image' ? ready.some((m) => m.vision) : ready.length > 0;
+    if (status?.paired && !here) {
+      source.set('computer');
+      void connect();
+    } else if (source.localAvailable) {
+      finishOnboarding();
+      source.set('local');
+      stopChecks();
+    } else {
+      return;
+    }
+    share.pending = item;
+  }
+
+  // The computer answers the shared item once it can be reached.
+  $effect(() => {
+    if (share.pending && !onPhone && tab === 'chat' && online === true && !answering && !busy) {
+      const item = share.take();
+      if (item) void shareToComputer(item);
+    }
+  });
+
+  async function shareToComputer(item: SharedItem) {
+    chats.startNew();
+    error = '';
+    answering = true;
+    toolRunning = item.kind === 'url' ? 'web_fetch' : null;
+    let question: SharedQuestion;
+    try {
+      question = await sharedQuestion(item, MAX_SHARED_CHARS);
+    } catch (e) {
+      error = item.kind === 'url' ? t('mobile.share.pageFailed') : describe(e);
+      return;
+    } finally {
+      answering = false;
+      toolRunning = null;
+    }
+    await send(question);
+  }
 
   onDestroy(() => {
     stopChecks();
@@ -181,6 +235,7 @@
   }
 
   function onVisibility() {
+    if (document.visibilityState === 'visible') void checkShared();
     // The launcher icon follows the edition; switched in the background so it never interrupts work.
     if (document.visibilityState === 'hidden') void api.launcherIcon(status?.paired === true && phone.pro).catch(() => {});
     if (!status?.paired || onPhone) return;
@@ -273,10 +328,11 @@
     stopChecks();
   }
 
-  async function send() {
-    const images = attachments;
+  /** Sends what is typed, or `shared`: the first question of a shared item (ADR 0054). */
+  async function send(shared?: SharedQuestion) {
+    const images = shared ? shared.images : attachments;
     // An image alone goes with a short question.
-    const text = input.trim() || (images.length ? t('chat.image.describe') : '');
+    const text = shared ? shared.text : input.trim() || (images.length ? t('chat.image.describe') : '');
     if (!text || busy) return;
     let kept: string[] = [];
     try {
@@ -285,9 +341,14 @@
       error = describe(err);
       return;
     }
-    input = '';
-    attachments = [];
-    chats.messages = [...chats.messages, { role: 'user', content: text, ...(kept.length ? { images: kept } : {}) }];
+    if (!shared) {
+      input = '';
+      attachments = [];
+    }
+    chats.messages = [
+      ...chats.messages,
+      { role: 'user', content: text, ...(shared ? { label: shared.label } : {}), ...(kept.length ? { images: kept } : {}) },
+    ];
     chats.save();
     const id = chats.currentId;
     answering = true;
@@ -296,13 +357,15 @@
     // The answer's bubble is empty until the first piece arrives.
     chats.messages = [...asked, { role: 'assistant', content: '' }];
     const answer = asked.length;
-    const names: ToolName[] = ['artifact_create', 'artifact_edit', ...(web ? (['web_fetch'] as const) : [])];
+    // A shared item wants a plain summary, not a document (ADR 0054): no tools for it.
+    const names: ToolName[] = shared ? [] : ['artifact_create', 'artifact_edit', ...(web ? (['web_fetch'] as const) : [])];
     // The computer's MCP tools (Pro, ADR 0051) when the plug button is on.
-    const mcp = phone.toolsOn ? await computerTools() : [];
+    const mcp = !shared && phone.toolsOn ? await computerTools() : [];
     const note = focusNote(asked, focusId);
     const plain: WireTurn[] = [...(note ? [{ role: 'system' as const, content: note }] : []), ...plainTurns(asked)];
     // The newest images go along when the model sees them (ADR 0054).
-    const wire = chatVision ? await withImages(plain, asked, note ? 1 : 0) : plain;
+    // A shared image goes even before the model list says it sees: the computer answers `no_vision` if not.
+    const wire = chatVision || kept.length ? await withImages(plain, asked, note ? 1 : 0) : plain;
     await run(async () => {
       try {
         await chatWithTools(
@@ -533,7 +596,7 @@
             {#if m.role !== 'assistant' || m.content}
               <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : (status.computer_name ?? t('mobile.pair.computer'))}</p>
               <div class="msg {m.role}">
-                {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{#if m.images?.length}<span class="msg-images">{#each m.images as img (img)}<StoredImage file={img} load={readImage} />{/each}</span>{/if}{m.content}{/if}
+                {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{#if m.images?.length}<span class="msg-images">{#each m.images as img (img)}<StoredImage file={img} load={readImage} />{/each}</span>{/if}{m.label ?? m.content}{/if}
               </div>
               {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<AnswerActions answer={plainText(m.content, m.artifacts)} where={status.computer_name ?? 'computer'} />{/if}
             {/if}

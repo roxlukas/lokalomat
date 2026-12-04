@@ -22,7 +22,8 @@ const TITLE_LEN = 48;
 
 /** The first question, shortened, names the chat. */
 export function titleOf(messages: Turn[]): string {
-  const first = messages.find((m) => m.role === 'user')?.content.trim().replace(/\s+/g, ' ') ?? '';
+  const user = messages.find((m) => m.role === 'user');
+  const first = (user?.label ?? user?.content)?.trim().replace(/\s+/g, ' ') ?? '';
   return first.length > TITLE_LEN ? `${first.slice(0, TITLE_LEN - 1)}…` : first;
 }
 

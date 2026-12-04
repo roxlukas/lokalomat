@@ -379,6 +379,18 @@
           "markdownDescription": "Denies the status command without any pre-configured scope."
         },
         {
+          "description": "Enables the take_shared command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-take-shared",
+          "markdownDescription": "Enables the take_shared command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the take_shared command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-take-shared",
+          "markdownDescription": "Denies the take_shared command without any pre-configured scope."
+        },
+        {
           "description": "Enables the tool_result command without any pre-configured scope.",
           "type": "string",
           "const": "allow-tool-result",
@@ -403,10 +415,10 @@
           "markdownDescription": "Denies the unload command without any pre-configured scope."
         },
         {
-          "description": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`\n- `allow-print-pdf`\n- `allow-tool-result`",
+          "description": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`\n- `allow-print-pdf`\n- `allow-tool-result`\n- `allow-take-shared`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`\n- `allow-print-pdf`\n- `allow-tool-result`"
+          "markdownDescription": "Run the on-phone chat model\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-load`\n- `allow-generate`\n- `allow-cancel`\n- `allow-unload`\n- `allow-check-permissions`\n- `allow-request-permissions`\n- `allow-print-pdf`\n- `allow-tool-result`\n- `allow-take-shared`"
         }
       ]
     }

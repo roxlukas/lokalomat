@@ -58,6 +58,15 @@ export function imagesToSend(turns: Turn[], max = MAX_REQUEST_IMAGES): Map<numbe
   return out;
 }
 
+/** The turns without their images, for a model that reads text only. */
+export function withoutImages(turns: Turn[]): Turn[] {
+  return turns.map((t) => {
+    if (!t.images) return t;
+    const { images: _, ...rest } = t;
+    return rest;
+  });
+}
+
 /** `wire` (one entry per turn after `offset` leading entries) with the images read in. */
 export async function withImages(wire: WireTurn[], turns: Turn[], offset = 0): Promise<WireTurn[]> {
   const chosen = imagesToSend(turns);

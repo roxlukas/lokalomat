@@ -232,6 +232,8 @@ export interface ModelFacts {
   thinking: boolean;
   speculative: boolean;
   maxContext?: number;
+  /** The image part loaded (ADR 0054); false when it failed and the model reads text only. */
+  vision?: boolean;
 }
 
 const PARAMS_KEY = 'lokalsi.mobile.local.params';

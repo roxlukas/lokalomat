@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Menu udostępniania i menu zaznaczonego tekstu (ADR 0054). -->
+    <string name="localllm_share_label">Podsumuj w lokalnym AI</string>
+</resources>

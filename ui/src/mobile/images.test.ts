@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Turn } from './api';
-import { imagesToSend, usedImages, withImages } from './images';
+import { imagesToSend, usedImages, withImages, withoutImages } from './images';
 
 const user = (content: string, images?: string[]): Turn => ({ role: 'user', content, images });
 const answer = (content: string): Turn => ({ role: 'assistant', content });
@@ -37,5 +37,11 @@ describe('withImages', () => {
     );
     expect(wire[1]).toEqual({ role: 'user', content: 'a', images: ['data:image/png;base64,AA'] });
     expect(wire[0]!.images).toBeUndefined();
+  });
+});
+
+describe('withoutImages', () => {
+  it('drops the images and keeps the text', () => {
+    expect(withoutImages([user('a', ['f.png']), answer('b')])).toEqual([{ role: 'user', content: 'a' }, answer('b')]);
   });
 });

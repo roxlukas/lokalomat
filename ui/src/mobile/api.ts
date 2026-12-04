@@ -39,6 +39,8 @@ export interface Turn {
   artifacts?: Artifact[];
   /** Images of a user turn (ADR 0054): file names kept by the app (`images.ts`). */
   images?: string[];
+  /** What the chat shows instead of `content`: the shared link or text (ADR 0054). */
+  label?: string;
 }
 
 

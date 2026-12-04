@@ -13,6 +13,8 @@ const COMMANDS: &[&str] = &[
     "print_pdf",
     // The page's result of a tool the model called (ADR 0050).
     "tool_result",
+    // What was shared with "Podsumuj w lokalnym AI" (ADR 0054).
+    "take_shared",
 ];
 
 fn main() {

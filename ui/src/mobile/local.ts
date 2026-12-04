@@ -4,6 +4,7 @@
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { inApp, type MobileError, type Turn } from './api';
+import { imagesToSend, readImage } from './images';
 import { plainTurns } from '../lib/artifacts/artifacts';
 import { runTool, toolSpecs, type ToolContext, type ToolName } from './tools';
 import { AUTO_PHONE_PARAMS, toWire, type ModelFacts, type PhoneParams } from './localParams';
@@ -23,6 +24,8 @@ export interface PhoneModel {
   recommended: boolean;
   /** The reply starts with hidden reasoning in `<think>…</think>` (see `think.ts`). */
   thinks?: boolean;
+  /** The model can read images (ADR 0054). */
+  vision?: boolean;
   /** `low` = less memory than the model needs; null when the phone's RAM is unknown. */
   fit: 'ok' | 'low' | null;
   installed: boolean;
@@ -78,10 +81,11 @@ export interface AnswerTools {
 /**
  * The tools the model gets: the documents unless the Inspector turned them off, the web
  * only when the globe button is on. With a JSON schema none: a forced format and a tool
- * call do not mix.
+ * call do not mix. None for the first question of a shared item either (ADR 0054): its
+ * summary shows in the chat, never as a document.
  */
-export function chooseTools(params: PhoneParams, web: boolean): ToolName[] {
-  if (params.json_schema?.trim()) return [];
+export function chooseTools(params: PhoneParams, web: boolean, shared = false): ToolName[] {
+  if (shared || params.json_schema?.trim()) return [];
   const names: ToolName[] = [];
   if (params.artifacts !== false) names.push('artifact_create', 'artifact_edit');
   if (web) names.push('web_fetch');
@@ -106,6 +110,12 @@ type GenerateEvent =
   | ({ done: true } & AnswerStats)
   | { cancelled: true }
   | { error: string };
+
+/**
+ * Most images the phone's model reads in one answer: each one takes a few hundred
+ * tokens of a small context window and memory on the phone.
+ */
+export const PHONE_MAX_IMAGES = 4;
 
 function fail(code: string, message: unknown): MobileError {
   return { code, message: String(message) };
@@ -159,7 +169,7 @@ export const local = {
    * Loads an installed model into memory (replaces the loaded one) with the Inspector's
    * backend, threads and context (ADR 0047); resolves with what the model file says about itself.
    */
-  async load(id: string, params: PhoneParams): Promise<ModelFacts> {
+  async load(id: string, params: PhoneParams, vision = false): Promise<ModelFacts> {
     const path = await invoke<string>('phone_model_path', { id });
     try {
       const r = await plugin<{ model?: ModelFacts }>('load', {
@@ -167,6 +177,7 @@ export const local = {
         backend: params.backend,
         threads: params.threads,
         contextTokens: params.context_tokens,
+        vision,
       });
       return r?.model ?? { thinking: false, speculative: false };
     } catch (e) {
@@ -177,16 +188,30 @@ export const local = {
   /**
    * Answers `prompt` after the earlier turns in `history`; every piece of the answer
    * goes to `onToken`. A tool the model calls runs here and its result goes back to the
-   * model (ADR 0050). Resolves with `cancelled` when `cancel()` stopped it.
+   * model (ADR 0050). Resolves with `cancelled` when `cancel()` stopped it. `images`
+   * (stored names or `data:` URIs) go with the prompt; only the newest
+   * `PHONE_MAX_IMAGES` of the whole chat reach the model (ADR 0054).
    */
-  generate(
+  async generate(
     prompt: string,
     history: Turn[],
     onToken: (text: string) => void,
     onThinking: () => void = () => undefined,
     params: PhoneParams = AUTO_PHONE_PARAMS,
     tools?: AnswerTools,
+    images: string[] = [],
   ): Promise<{ cancelled: boolean; stats?: AnswerStats }> {
+    const turns = history.filter((h) => h.role === 'user' || h.role === 'assistant');
+    const chosen = imagesToSend([...turns, { role: 'user', content: prompt, images }], PHONE_MAX_IMAGES);
+    const read = (i: number) => Promise.all((chosen.get(i) ?? []).map(readImage));
+    let past: (Turn & { images?: string[] })[];
+    let promptImages: string[];
+    try {
+      past = await Promise.all(plainTurns(turns).map(async (t, i) => ({ role: t.role, content: t.content, images: await read(i) })));
+      promptImages = await read(turns.length);
+    } catch (e) {
+      throw fail('image_missing', e);
+    }
     return new Promise((resolve, reject) => {
       const channel = new Channel<GenerateEvent>();
       channel.onmessage = (m) => {
@@ -200,12 +225,12 @@ export const local = {
         }
         else if ('done' in m) resolve({ cancelled: false, stats: m });
         else if ('cancelled' in m) resolve({ cancelled: true });
-        else reject(fail('local_failed', m.error));
+        // The runtime's own codes keep their meaning; anything else is a failed answer.
+        else reject(fail(['no_vision', 'image_unsupported'].includes(m.error) ? m.error : 'local_failed', m.error));
       };
-      const past = plainTurns(history.filter((h) => h.role === 'user' || h.role === 'assistant'));
       const system = [params.system_prompt?.trim(), tools?.note?.trim()].filter(Boolean).join('\n\n') || null;
       const specs = [...toolSpecs(tools?.names ?? []), ...(tools?.extraSpecs ?? [])];
-      plugin('generate', { prompt, system, history: past, params: toWire(params), tools: specs, onEvent: channel }).catch((e) =>
+      plugin('generate', { prompt, images: promptImages, system, history: past, params: toWire(params), tools: specs, onEvent: channel }).catch((e) =>
         reject(fail('local_failed', e)),
       );
     });

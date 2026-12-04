@@ -6,6 +6,10 @@
   import Cpu from 'phosphor-svelte/lib/CpuIcon';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Globe from 'phosphor-svelte/lib/GlobeIcon';
+  import ImageSquare from 'phosphor-svelte/lib/ImageSquareIcon';
+  import StoredImage from '../lib/components/StoredImage.svelte';
+  import { IMAGE_TYPES, MAX_IMAGES, imageFiles, prepareImage } from '../lib/images';
+  import { keepImage, readImage, withoutImages } from './images';
   import Plug from 'phosphor-svelte/lib/PlugIcon';
   import ConsentCard from './ConsentCard.svelte';
   import { consent } from './consent.svelte';
@@ -30,6 +34,7 @@
   import { ThinkFilter } from './think';
   import { chooseTools, gigabytes, local, percent, type PhoneModel, type PhoneModels, type Progress } from './local';
   import { engineKey, readFacts, readPhoneParams, rememberFacts } from './localParams';
+  import { share, sharedQuestion, type SharedItem, type SharedQuestion } from './share.svelte';
 
   /** Chat with a model that runs on the phone itself (ADR 0038): no computer, no network. */
   const CHOSEN_KEY = 'lokalsi.mobile.local.model';
@@ -70,6 +75,30 @@
 
   const installed = $derived(info?.models.filter((m) => m.installed) ?? []);
   const current = $derived(installed.find((m) => m.id === chosen) ?? installed[0]);
+  /** Whether the image part failed to load last time, by model id (then no image controls). */
+  let noVision = $state<Record<string, boolean>>(
+    Object.fromEntries(Object.entries(readFacts()).map(([id, f]) => [id, f.vision === false])),
+  );
+  /** The chosen model reads images (ADR 0054); otherwise there are no image controls. */
+  const vision = $derived(!!current?.vision && !noVision[current.id]);
+  /** Images waiting to go with the next question, as `data:` URIs. */
+  let attachments = $state<string[]>([]);
+  let picker = $state<HTMLInputElement>();
+  $effect(() => {
+    if (!vision && attachments.length) attachments = [];
+  });
+
+  async function pickImages(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = imageFiles(input.files).slice(0, MAX_IMAGES - attachments.length);
+    input.value = '';
+    try {
+      const uris = await Promise.all(files.map((f) => prepareImage(f)));
+      attachments = [...attachments, ...uris].slice(0, MAX_IMAGES);
+    } catch (err) {
+      error = describe(err);
+    }
+  }
 
   onMount(refresh);
   // The computer's MCP tools (ADR 0051), when a Pro computer is paired and reachable.
@@ -166,14 +195,66 @@
     }
   }
 
-  async function send() {
-    const text = input.trim();
+  // Something shared with "Podsumuj w lokalnym AI" (ADR 0054) once a model is ready.
+  $effect(() => {
+    if (share.pending && info && current && !managing && !busy) {
+      const item = share.take();
+      if (item) void runShared(item);
+    }
+  });
+
+  /** A shared link, text or image: a new chat that starts with it. */
+  async function runShared(item: SharedItem) {
+    error = '';
+    if (item.kind === 'image' && !vision) {
+      const seeing = installed.find((m) => m.vision && !noVision[m.id]);
+      if (!seeing) {
+        error = t('mobile.errors.no_vision');
+        return;
+      }
+      use(seeing);
+    }
+    chats.startNew();
+    busy = true;
+    if (item.kind === 'url') phase = 'reading';
+    let question: SharedQuestion;
+    try {
+      question = await sharedQuestion(item, webChars(readPhoneParams().context_tokens));
+    } catch (e) {
+      error = item.kind === 'url' ? t('mobile.share.pageFailed') : describe(e);
+      return;
+    } finally {
+      busy = false;
+      phase = 'idle';
+    }
+    await send(question);
+  }
+
+  /** Sends what is typed, or `shared`: the first question of a shared item. */
+  async function send(shared?: SharedQuestion) {
+    const images = shared ? shared.images : attachments;
+    // An image alone goes with a short question.
+    const text = shared ? shared.text : input.trim() || (images.length ? t('chat.image.describe') : '');
     if (!text || busy || !current) return;
     error = '';
-    input = '';
+    let kept: string[] = [];
+    try {
+      kept = await Promise.all(images.map(keepImage));
+    } catch (e) {
+      error = describe(e);
+      return;
+    }
+    if (!shared) {
+      input = '';
+      attachments = [];
+    }
     busy = true;
     const history = $state.snapshot(chats.messages);
-    chats.messages = [...chats.messages, { role: 'user', content: text }, { role: 'assistant', content: '' }];
+    chats.messages = [
+      ...chats.messages,
+      { role: 'user', content: text, ...(shared ? { label: shared.label } : {}), ...(kept.length ? { images: kept } : {}) },
+      { role: 'assistant', content: '' },
+    ];
     chats.save();
     const answer = chats.messages.length - 1;
     try {
@@ -183,7 +264,10 @@
       if (loadedId !== wanted) {
         phase = 'loading';
         loadedId = '';
-        rememberFacts(current.id, await local.load(current.id, params));
+        const facts = await local.load(current.id, params, current.vision ?? false);
+        rememberFacts(current.id, facts);
+        // The image part did not start on this phone: text only from now on.
+        if (current.vision) noVision[current.id] = facts.vision === false;
         loadedId = wanted;
       }
       phase = 'thinking';
@@ -201,12 +285,14 @@
         }
         bubble.content += piece;
       };
-      const names = chooseTools(params, web);
+      // A shared item's summary shows in the chat, never as a document (ADR 0054).
+      const names = chooseTools(params, web, !!shared);
       // The computer's MCP tools (Pro, ADR 0051) when the plug button is on; none with a JSON schema.
-      const mcp = phone.toolsOn && !params.json_schema?.trim() ? await computerTools() : [];
+      const mcp = !shared && phone.toolsOn && !params.json_schema?.trim() ? await computerTools() : [];
       const { cancelled, stats } = await local.generate(
         text,
-        history,
+        // A model that reads text only gets the chat without its images.
+        vision ? history : withoutImages(history),
         (piece) => {
           show(filter.push(piece));
           phase = filter.thinking ? 'thinking' : 'writing';
@@ -234,6 +320,7 @@
             other: (name, args) => callComputerTool(mcp, name, args, (tool, a) => consent.ask(tool, a)),
           },
         },
+        vision ? kept : [],
       );
       if (!cancelled) show(filter.finish());
       if (cutCall) error = t('mobile.local.toolCut');
@@ -273,6 +360,7 @@
   <section class="models" aria-labelledby="models-title">
     <h2 id="models-title">{t('mobile.local.chooseTitle')}</h2>
     <p class="muted small">{t('mobile.local.chooseBody')}</p>
+    {#if share.pending}<p class="note note-info">{t('mobile.share.needModel')}</p>{/if}
     {#if error}<p class="note note-error" role="alert">{error}</p>{/if}
     {#each info?.models ?? [] as m (m.id)}
       {@const p = progress[m.id] ?? (m.downloading ? { downloaded: m.partial_bytes, total: m.size } : undefined)}
@@ -322,7 +410,7 @@
       {#if m.role !== 'assistant' || m.content}
         <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : current.name}</p>
         <div class="msg {m.role}">
-          {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{m.content}{/if}
+          {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{#if m.images?.length}<span class="msg-images">{#each m.images as img (img)}<StoredImage file={img} load={readImage} />{/each}</span>{/if}{m.label ?? m.content}{/if}
         </div>
         {#if m.role === 'assistant' && !(busy && i === chats.messages.length - 1)}
           <AnswerActions answer={plainText(m.content, m.artifacts)} model={current.name} where="phone" seconds={took[i] ?? null} />
@@ -344,8 +432,23 @@
     stopLabel={t('mobile.local.stop')}
     onSend={() => void send()}
     onStop={stop}
+    images={attachments}
+    onRemoveImage={(i) => (attachments = attachments.filter((_, j) => j !== i))}
   >
     {#snippet tools()}
+      {#if vision}
+        <button
+          type="button"
+          class="round"
+          aria-label={t('chat.image.add')}
+          title={t('chat.image.add')}
+          disabled={attachments.length >= MAX_IMAGES}
+          onclick={() => picker?.click()}
+        >
+          <ImageSquare size={24} aria-hidden="true" />
+        </button>
+        <input bind:this={picker} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden onchange={pickImages} />
+      {/if}
       {#if phone.tools.length}
         <button
           type="button"
