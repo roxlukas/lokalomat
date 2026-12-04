@@ -453,3 +453,46 @@
   flex: 0 0 0;
   min-width: 0;
 }
+
+/* Images waiting to go with the next chat message (ADR 0054). */
+.workshop .command-bar .attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.workshop .command-bar .attachments li {
+  position: relative;
+}
+
+.workshop .command-bar .attachments img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+}
+
+.workshop .command-bar .attachments .remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.workshop .command-bar .attachments .remove:focus-visible {
+  outline: 2px solid var(--focus);
+}

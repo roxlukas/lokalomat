@@ -6,6 +6,7 @@
 pub mod api_keys;
 pub mod benchmark;
 pub mod catalog;
+pub mod chat_images;
 pub mod chats;
 pub mod db;
 pub mod decisions;

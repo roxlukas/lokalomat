@@ -768,7 +768,8 @@
       ],
       "features": [
         "chat",
-        "tools"
+        "tools",
+        "vision"
       ],
       "license": {
         "name": "Apache-2.0",
@@ -789,9 +790,17 @@
               "size": 3106738272,
               "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-E2B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
+              "size": 985654080,
+              "sha256": "140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 4284,
+          "memory_estimate_mb": 5318,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -816,9 +825,17 @@
               "size": 5048352864,
               "sha256": "605d3c2647d7c58c1e4b5375ccb5702acf94c2611b4c8d4877812f8fdd32d053",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-E2B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
+              "size": 985654080,
+              "sha256": "140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 6320,
+          "memory_estimate_mb": 7354,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -857,7 +874,8 @@
       ],
       "features": [
         "chat",
-        "tools"
+        "tools",
+        "vision"
       ],
       "license": {
         "name": "Apache-2.0",
@@ -878,9 +896,17 @@
               "size": 4977171584,
               "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-E4B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+              "size": 990372672,
+              "sha256": "ddf46c21d7078e95338cfc22306b19b276a29a5ad089023449dd54d4b6170a51",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 6246,
+          "memory_estimate_mb": 7285,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -905,9 +931,17 @@
               "size": 8192953472,
               "sha256": "f8854aa4480df62585a279e7ca0a881554fc18a41c59c4f62642d16a2ae47012",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-E4B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+              "size": 990372672,
+              "sha256": "ddf46c21d7078e95338cfc22306b19b276a29a5ad089023449dd54d4b6170a51",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 9619,
+          "memory_estimate_mb": 10658,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -1086,7 +1120,8 @@
       ],
       "features": [
         "chat",
-        "tools"
+        "tools",
+        "vision"
       ],
       "license": {
         "name": "Apache-2.0",
@@ -1107,9 +1142,17 @@
               "size": 16947541728,
               "sha256": "f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "c099eb48e663fd284577b04978a94ffccb261841",
+              "size": 1193058784,
+              "sha256": "418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 18803,
+          "memory_estimate_mb": 20055,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -1134,9 +1177,17 @@
               "size": 12728497888,
               "sha256": "811882f6df81c8ea204a5d382f196d6bd601245091786912d4c70df41cdfa052",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "c099eb48e663fd284577b04978a94ffccb261841",
+              "size": 1193058784,
+              "sha256": "418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 14377,
+          "memory_estimate_mb": 15629,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -1176,7 +1227,8 @@
       ],
       "features": [
         "chat",
-        "tools"
+        "tools",
+        "vision"
       ],
       "license": {
         "name": "Apache-2.0",
@@ -1197,9 +1249,17 @@
               "size": 11837782976,
               "sha256": "beb8b6e69da5d3778d781664d376f94962528c84982e1bf5aa7453d9b2d739b8",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-31B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "c1ac76e99d5513b141e8adde7288b85c3f9c32ec",
+              "size": 1198957024,
+              "sha256": "6edcca228213c28d3567a35d22f849eea52d8360875093851959adf5d2f270eb",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 13443,
+          "memory_estimate_mb": 14701,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -1223,9 +1283,17 @@
               "size": 18323733440,
               "sha256": "38bd64c852c4b460434cc7162fa9bdcf242faf86502581a754cb72956bb17f84",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-31B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "c1ac76e99d5513b141e8adde7288b85c3f9c32ec",
+              "size": 1198957024,
+              "sha256": "6edcca228213c28d3567a35d22f849eea52d8360875093851959adf5d2f270eb",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 20247,
+          "memory_estimate_mb": 21505,
           "platforms": [
             "windows-x64",
             "linux-x64",
@@ -1250,9 +1318,17 @@
               "size": 32635677632,
               "sha256": "d5808e5874e660a85ab45b2da00c9e3b4a003621249a333772232d1a703e4d67",
               "role": "model"
+            },
+            {
+              "repo": "unsloth/gemma-4-31B-it-GGUF",
+              "path": "mmproj-F16.gguf",
+              "revision": "c1ac76e99d5513b141e8adde7288b85c3f9c32ec",
+              "size": 1198957024,
+              "sha256": "6edcca228213c28d3567a35d22f849eea52d8360875093851959adf5d2f270eb",
+              "role": "mmproj"
             }
           ],
-          "memory_estimate_mb": 35261,
+          "memory_estimate_mb": 36518,
           "platforms": [
             "windows-x64",
             "linux-x64",

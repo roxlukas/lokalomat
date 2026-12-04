@@ -102,6 +102,17 @@
 
 {#snippet actions(v: VariantView)}
   {#if v.state === 'installed'}
+    {#if v.projector_missing}
+      <button
+        type="button"
+        class="btn small"
+        disabled={busy || !hasDataDir || !v.supported_here}
+        title={t('models.row.visionHint')}
+        onclick={() => download(v)}
+      >
+        <Download size={14} aria-hidden="true" />{t('models.row.downloadVision')}
+      </button>
+    {/if}
     {#if model.default_variant === v.id}
       <span class="chip chip-ok"><Star size={12} aria-hidden="true" />{t('models.row.isDefault')}</span>
     {:else}

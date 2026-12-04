@@ -76,6 +76,10 @@ pub struct Turn {
     /// A `tool` turn: the call it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// Images of a `user` turn as `data:image/…;base64,…` URIs (ADR 0054).
+    /// Computers that predate it ignore them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 impl Turn {
@@ -132,6 +136,9 @@ pub struct ModelOption {
     /// The model the computer uses when the phone does not choose one.
     #[serde(default)]
     pub default: bool,
+    /// The model sees images: its vision projector is downloaded (ADR 0054).
+    #[serde(default)]
+    pub vision: bool,
 }
 
 /// `<model id>:<variant id>` → its parts (variant ids never contain `:`).

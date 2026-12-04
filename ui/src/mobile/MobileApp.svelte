@@ -28,6 +28,10 @@
   import { chats } from './chats.svelte';
   import AnswerActions from './AnswerActions.svelte';
   import ChatComposer from './ChatComposer.svelte';
+  import ImageSquare from 'phosphor-svelte/lib/ImageSquareIcon';
+  import StoredImage from '../lib/components/StoredImage.svelte';
+  import { IMAGE_TYPES, MAX_IMAGES, imageFiles, prepareImage } from '../lib/images';
+  import { keepImage, readImage, withImages } from './images';
   import { follow } from './follow';
   import MobileChatBar from './MobileChatBar.svelte';
   import MobileDecision from './MobileDecision.svelte';
@@ -84,6 +88,26 @@
   let language = $state('auto');
   // model chosen per mode ("" = the computer's default)
   let chatModel = $state('');
+  /** The computer's chat model sees images (ADR 0054); otherwise no image controls. */
+  let chatVision = $state(false);
+  /** Images waiting to go with the next question, as `data:` URIs. */
+  let attachments = $state<string[]>([]);
+  let picker = $state<HTMLInputElement>();
+  $effect(() => {
+    if (!chatVision && attachments.length) attachments = [];
+  });
+
+  async function pickImages(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = imageFiles(input.files).slice(0, MAX_IMAGES - attachments.length);
+    input.value = '';
+    try {
+      const uris = await Promise.all(files.map((f) => prepareImage(f)));
+      attachments = [...attachments, ...uris].slice(0, MAX_IMAGES);
+    } catch (err) {
+      error = describe(err);
+    }
+  }
   let sttModel = $state('');
 
   // connection to the computer: null = not checked yet
@@ -250,10 +274,20 @@
   }
 
   async function send() {
-    const text = input.trim();
+    const images = attachments;
+    // An image alone goes with a short question.
+    const text = input.trim() || (images.length ? t('chat.image.describe') : '');
     if (!text || busy) return;
+    let kept: string[] = [];
+    try {
+      kept = await Promise.all(images.map(keepImage));
+    } catch (err) {
+      error = describe(err);
+      return;
+    }
     input = '';
-    chats.messages = [...chats.messages, { role: 'user', content: text }];
+    attachments = [];
+    chats.messages = [...chats.messages, { role: 'user', content: text, ...(kept.length ? { images: kept } : {}) }];
     chats.save();
     const id = chats.currentId;
     answering = true;
@@ -266,7 +300,9 @@
     // The computer's MCP tools (Pro, ADR 0051) when the plug button is on.
     const mcp = phone.toolsOn ? await computerTools() : [];
     const note = focusNote(asked, focusId);
-    const wire: WireTurn[] = [...(note ? [{ role: 'system' as const, content: note }] : []), ...plainTurns(asked)];
+    const plain: WireTurn[] = [...(note ? [{ role: 'system' as const, content: note }] : []), ...plainTurns(asked)];
+    // The newest images go along when the model sees them (ADR 0054).
+    const wire = chatVision ? await withImages(plain, asked, note ? 1 : 0) : plain;
     await run(async () => {
       try {
         await chatWithTools(
@@ -490,14 +526,14 @@
       {/if}
 
       {#if tab === 'chat'}
-        <MobileChatBar {busy}><ModelPicker mode="chat" compact bind:value={chatModel} /></MobileChatBar>
+        <MobileChatBar {busy}><ModelPicker mode="chat" compact bind:value={chatModel} bind:vision={chatVision} /></MobileChatBar>
         <div class="chat-stream" aria-live="polite" use:follow>
           {#each chats.messages as m, i (i)}
             <!-- an empty reply is shown as the status line below, not as an empty bubble -->
             {#if m.role !== 'assistant' || m.content}
               <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : (status.computer_name ?? t('mobile.pair.computer'))}</p>
               <div class="msg {m.role}">
-                {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{m.content}{/if}
+                {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{#if m.images?.length}<span class="msg-images">{#each m.images as img (img)}<StoredImage file={img} load={readImage} />{/each}</span>{/if}{m.content}{/if}
               </div>
               {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<AnswerActions answer={plainText(m.content, m.artifacts)} where={status.computer_name ?? 'computer'} />{/if}
             {/if}
@@ -516,8 +552,23 @@
           stopLabel={t('mobile.chat.stop')}
           onSend={() => void send()}
           onStop={stopChat}
+          images={attachments}
+          onRemoveImage={(i) => (attachments = attachments.filter((_, j) => j !== i))}
         >
           {#snippet tools()}
+            {#if chatVision}
+              <button
+                type="button"
+                class="round"
+                aria-label={t('chat.image.add')}
+                title={t('chat.image.add')}
+                disabled={attachments.length >= MAX_IMAGES}
+                onclick={() => picker?.click()}
+              >
+                <ImageSquare size={24} aria-hidden="true" />
+              </button>
+              <input bind:this={picker} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden onchange={pickImages} />
+            {/if}
             {#if phone.tools.length}
               <button
                 type="button"

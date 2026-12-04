@@ -8,7 +8,18 @@
    * Which installed model of the computer runs this mode. The choice is kept
    * on the phone; "" means the computer's default model.
    */
-  let { mode, value = $bindable(''), compact = false }: { mode: Mode; value?: string; compact?: boolean } = $props();
+  let {
+    mode,
+    value = $bindable(''),
+    compact = false,
+    vision = $bindable(false),
+  }: {
+    mode: Mode;
+    value?: string;
+    compact?: boolean;
+    /** Out: the chosen model (or the default) sees images (ADR 0054). */
+    vision?: boolean;
+  } = $props();
 
   let options = $state<ModelOption[]>([]);
   const key = () => `lokalsi.mobile.model.${mode}`;
@@ -34,6 +45,11 @@
   }
 
   const fallback = $derived(options.find((o) => o.default)?.name ?? '');
+
+  $effect(() => {
+    const chosen = options.find((o) => (value ? o.id === value : o.default)) ?? (value ? undefined : options[0]);
+    vision = chosen?.vision === true;
+  });
 </script>
 
 {#if compact}

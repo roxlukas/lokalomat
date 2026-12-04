@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRightIcon';
   import Stop from 'phosphor-svelte/lib/StopIcon';
+  import X from 'phosphor-svelte/lib/XIcon';
   import { t } from '../lib/i18n/index.svelte';
 
   /**
@@ -16,6 +17,8 @@
     onSend,
     onStop,
     tools,
+    images = [],
+    onRemoveImage,
   }: {
     value?: string;
     /** The answer is being written: the stop button replaces send. */
@@ -25,10 +28,25 @@
     onSend: () => void;
     onStop: () => void;
     tools?: Snippet;
+    /** Images waiting to go with the message (ADR 0054), as `data:` URIs. */
+    images?: string[];
+    onRemoveImage?: (index: number) => void;
   } = $props();
 </script>
 
 <form class="composer" onsubmit={(e) => (e.preventDefault(), onSend())}>
+  {#if images.length}
+    <ul class="attachments" aria-label={t('chat.image.attached')}>
+      {#each images as uri, i (i)}
+        <li>
+          <img src={uri} alt={t('chat.image.alt', { n: i + 1 })} />
+          <button type="button" class="remove" aria-label={t('chat.image.remove', { n: i + 1 })} onclick={() => onRemoveImage?.(i)}>
+            <X size={14} weight="bold" aria-hidden="true" />
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
   <textarea rows="2" bind:value placeholder={t('mobile.chat.placeholder')} aria-label={t('mobile.chat.placeholder')}></textarea>
   <div class="row">
     <div class="tools">{@render tools?.()}</div>
@@ -37,7 +55,7 @@
         <Stop size={24} weight="fill" aria-hidden="true" />
       </button>
     {:else}
-      <button type="submit" class="round send" disabled={disabled || !value.trim()} aria-label={t('mobile.send')} title={t('mobile.send')}>
+      <button type="submit" class="round send" disabled={disabled || (!value.trim() && !images.length)} aria-label={t('mobile.send')} title={t('mobile.send')}>
         <PaperPlaneRight size={26} weight="fill" aria-hidden="true" />
       </button>
     {/if}
@@ -52,6 +70,43 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-xl);
     background: var(--surface);
+  }
+
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-1) 0 0;
+    list-style: none;
+  }
+
+  .attachments li {
+    position: relative;
+  }
+
+  .attachments img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+  }
+
+  .attachments .remove {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
   }
 
   .composer:focus-within {

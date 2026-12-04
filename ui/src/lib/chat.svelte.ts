@@ -1,4 +1,5 @@
 /** Engines and chat state (M2), fed by IPC and backend events. */
+import { MAX_IMAGES, prepareImage } from './images';
 import {
   EVENTS,
   ipc,
@@ -50,7 +51,14 @@ const MODEL_KEY = 'lokalsi.chat-model';
 const WEB_KEY = 'lokalsi.chat-web';
 
 /** Installed chat models as `{ modelId, variantId, label }`. */
-export function chatModelOptions(models: ModelView[]): (ChatModelChoice & { label: string; tools: boolean })[] {
+export type ChatModelOption = ChatModelChoice & {
+  label: string;
+  tools: boolean;
+  vision: boolean;
+  visionMissing: boolean;
+};
+
+export function chatModelOptions(models: ModelView[]): ChatModelOption[] {
   return models
     .filter((m) => m.modality === 'llm')
     .flatMap((m) =>
@@ -62,6 +70,9 @@ export function chatModelOptions(models: ModelView[]): (ChatModelChoice & { labe
           label: `${m.name} · ${v.label}`,
           // Only models marked `tools` in the catalog receive MCP tools (ADR 0012).
           tools: m.features.includes('tools'),
+          // Sees images once its projector is downloaded (ADR 0054).
+          vision: m.features.includes('vision') && !v.projector_missing,
+          visionMissing: m.features.includes('vision') && v.projector_missing === true,
         })),
     );
 }
@@ -73,7 +84,7 @@ export function chatModelOptions(models: ModelView[]): (ChatModelChoice & { labe
 export function effectiveChatModel(
   models: ModelView[],
   chosen: ChatModelChoice | null,
-): (ChatModelChoice & { label: string; tools: boolean }) | null {
+): ChatModelOption | null {
   const options = chatModelOptions(models);
   const same = (c: ChatModelChoice) => (o: ChatModelChoice) => o.modelId === c.modelId && o.variantId === c.variantId;
   const picked = chosen ? options.find(same(chosen)) : undefined;
@@ -93,6 +104,8 @@ class ChatStore {
   web = $state(readLocal<boolean>(WEB_KEY, false));
   /** The document the user opened last in this chat: the model gets its text for edits. */
   focus = $state<number | null>(null);
+  /** Images waiting to go with the next message, as `data:` URIs (ADR 0054). */
+  attachments = $state<string[]>([]);
 
   current = $derived(this.sessions.find((s) => s.id === this.currentId) ?? null);
   active = $derived(this.messages.find((m) => m.role === 'assistant' && !isFinished(m)) ?? null);
@@ -128,15 +141,31 @@ class ChatStore {
   }
 
   /** Sends `text`; throws command errors (e.g. no model, engine missing) to the caller. */
-  async send(text: string): Promise<void> {
+  /** `model`: the installed choice; a saved choice that is not installed falls back to the default. */
+  async send(text: string, model: ChatModelChoice | null = this.model): Promise<void> {
     const tools = { artifacts: true, web: this.web, focus: this.focus };
-    const sent = await ipc.chatSend(this.currentId, text, this.model ?? undefined, tools);
+    const images = this.attachments;
+    const sent = await ipc.chatSend(this.currentId, text, model ?? undefined, tools, images);
+    this.attachments = [];
     if (this.currentId !== sent.session.id) {
       this.currentId = sent.session.id;
       this.messages = [];
     }
     this.messages.push(sent.user, sent.assistant);
     void this.loadSessions();
+  }
+
+  /** Adds image files to the next message, scaled down; returns how many were left out (over the limit). */
+  async attach(files: File[]): Promise<number> {
+    const room = Math.max(0, MAX_IMAGES - this.attachments.length);
+    const taken = files.slice(0, room);
+    const uris = await Promise.all(taken.map((f) => prepareImage(f)));
+    this.attachments = [...this.attachments, ...uris].slice(0, MAX_IMAGES);
+    return files.length - taken.length;
+  }
+
+  detach(index: number): void {
+    this.attachments = this.attachments.filter((_, i) => i !== index);
   }
 
   async cancel(messageId: number): Promise<void> {

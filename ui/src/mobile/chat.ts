@@ -20,6 +20,8 @@ export interface WireTurn {
   content: string;
   tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
   tool_call_id?: string;
+  /** Images of a user turn as `data:` URIs (ADR 0054). */
+  images?: string[];
 }
 
 /** What the `chat_stream` command sends; the last one is always done, cancelled or error. */

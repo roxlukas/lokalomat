@@ -34,6 +34,8 @@ enum Script {
     WholeOnly,
     /// Asks for the phone's tool when the phone sent tools (ADR 0051).
     Tools,
+    /// Says how many images reached it (ADR 0054).
+    Images,
 }
 
 struct Fake {
@@ -111,6 +113,11 @@ impl Backend for Fake {
                             arguments: r#"{"url":"https://x.pl"}"#.into(),
                         });
                     }
+                    Ok("Fake".into())
+                }
+                Script::Images => {
+                    let n: usize = messages.iter().map(|t| t.images.len()).sum();
+                    sink(ChatPiece::Text(format!("obrazy: {n}")));
                     Ok("Fake".into())
                 }
                 Script::FailEarly => Err(ApiError::new(409, "no_model", "")),
@@ -382,4 +389,60 @@ async fn an_older_computer_that_does_not_stream_still_works() {
 async fn a_computer_without_extension_says_it_is_free() {
     let (_gateway, conn, _) = paired(Script::Pieces).await;
     assert!(conn.info().await.unwrap().free);
+}
+
+fn png_uri(bytes: usize) -> String {
+    use base64::Engine as _;
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    png.resize(bytes, 0);
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    )
+}
+
+async fn send_images(conn: &Connection, images: Vec<String>) -> (String, Result<(), ClientError>) {
+    let turn = Turn {
+        images,
+        ..Turn::text("user", "Co to?")
+    };
+    let mut text = String::new();
+    let result = conn
+        .chat_stream(vec![turn], None, Vec::new(), &mut |c| {
+            if let ChatChunk::Text(t) = c {
+                text.push_str(&t);
+            }
+        })
+        .await;
+    (text, result)
+}
+
+#[tokio::test]
+async fn images_reach_the_computer_even_above_two_megabytes() {
+    let (_gateway, conn, _) = paired(Script::Images).await;
+    let (text, result) = send_images(&conn, vec![png_uri(3 * 1024 * 1024)]).await;
+    result.unwrap();
+    assert_eq!(text, "obrazy: 1");
+}
+
+#[tokio::test]
+async fn something_that_is_not_an_image_is_refused() {
+    let (_gateway, conn, _) = paired(Script::Images).await;
+    let fake = format!(
+        "data:image/png;base64,{}",
+        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"<svg/>")
+    );
+    let (text, result) = send_images(&conn, vec![fake]).await;
+    assert!(text.is_empty());
+    match result {
+        Err(ClientError::Api { status, code, .. }) => {
+            assert_eq!((status, code.as_str()), (400, "image_unsupported"));
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+    let five = vec![png_uri(100); 5];
+    assert!(matches!(
+        send_images(&conn, five).await.1,
+        Err(ClientError::Api { status: 400, .. })
+    ));
 }

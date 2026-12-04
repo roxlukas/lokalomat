@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { imageFiles } from '../lib/images';
   import { onMount } from 'svelte';
   import Hammer from '@lucide/svelte/icons/hammer';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
@@ -123,6 +124,14 @@
     await view.send();
   }
 
+  /** Pasted images go to the panel (the chat attaches them); text pastes as usual. */
+  function onInputPaste(e: ClipboardEvent) {
+    const files = imageFiles(e.clipboardData?.files);
+    if (!files.length || !view?.pasteImages) return;
+    e.preventDefault();
+    view.pasteImages(files);
+  }
+
   function onInputKey(e: KeyboardEvent) {
     // Ctrl/⌘+Enter sends (PRD V2); Settings can make plain Enter send (ADR 0036).
     if (isSendKey(e, settings.value.send_key)) {
@@ -229,6 +238,7 @@
             rows={view.promptRows ?? 2}
             bind:value={workshop.prompt}
             onkeydown={onInputKey}
+            onpaste={onInputPaste}
             placeholder={view.placeholder}
             maxlength={view.maxlength}
             aria-keyshortcuts={sendKeyAria(settings.value.send_key)}

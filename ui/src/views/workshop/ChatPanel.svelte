@@ -3,13 +3,16 @@
   import Send from '@lucide/svelte/icons/send';
   import Globe from '@lucide/svelte/icons/globe';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
+  import ImagePlus from '@lucide/svelte/icons/image-plus';
+  import X from '@lucide/svelte/icons/x';
+  import { IMAGE_TYPES, MAX_IMAGES, imageFiles } from '../../lib/images';
   import StatsPanel from '../../mobile/StatsPanel.svelte';
   import { latestAnswer, messageStats } from '../../lib/chatStats';
   import { readLocal, writeLocal } from '../../lib/storage';
   import ChatMessage from '../../lib/components/ChatMessage.svelte';
   import ContextRing from '../../lib/components/ContextRing.svelte';
   import SlotHost from '../../lib/components/SlotHost.svelte';
-  import { chat, chatModelOptions, engines } from '../../lib/chat.svelte';
+  import { chat, chatModelOptions, effectiveChatModel, engines } from '../../lib/chat.svelte';
   import { describeError } from '../../lib/feedback';
   import { t } from '../../lib/i18n/index.svelte';
   import { router } from '../../lib/router.svelte';
@@ -42,14 +45,49 @@
     writeLocal(STATS_KEY, showStats);
   }
 
-  let canSend = $derived(options.length > 0 && workshop.prompt.trim().length > 0 && !chat.active);
+  // Images (ADR 0054): the model the message goes to must see them.
+  let target = $derived(effectiveChatModel(models.list, chat.model));
+  let vision = $derived(target?.vision === true);
+  // Without a model that can see, the chat has no image controls at all (owner, 2026-12-04).
+  let vlm = $derived(vision || target?.visionMissing === true);
+  $effect(() => {
+    if (!vlm && chat.attachments.length) chat.attachments = [];
+  });
+  let picker = $state<HTMLInputElement>();
+
+  let canSend = $derived(
+    options.length > 0 && (workshop.prompt.trim().length > 0 || chat.attachments.length > 0) && !chat.active,
+  );
+
+  async function attach(files: File[]) {
+    if (!files.length) return;
+    if (!vision) {
+      workshop.error = t(target?.visionMissing ? 'chat.image.needDownload' : 'errors.no_vision');
+      return;
+    }
+    try {
+      const left = await chat.attach(files);
+      workshop.error = left > 0 ? t('chat.image.tooMany', { max: MAX_IMAGES }) : '';
+    } catch (err) {
+      workshop.error = describeError(err);
+    }
+  }
+
+  function picked(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    void attach(imageFiles(input.files));
+    input.value = '';
+  }
 
   async function send() {
     const text = workshop.prompt;
+    // An image alone is sent with a short question.
+    const outgoing = text.trim() || (chat.attachments.length ? t('chat.image.describe') : text);
     workshop.prompt = '';
     workshop.stick = true;
     try {
-      await chat.send(text);
+      // A saved model that is no longer installed is not sent: the default answers, as the picker shows.
+      await chat.send(outgoing, selected ? { modelId: selected.modelId, variantId: selected.variantId } : null);
     } catch (err) {
       workshop.prompt = text;
       workshop.error = describeError(err);
@@ -84,6 +122,9 @@
       },
       submitIcon: Send,
       tools,
+      get pasteImages() {
+        return vlm ? (files: File[]) => void attach(files) : undefined;
+      },
       get stop() {
         const active = chat.active;
         return active ? { label: t('chat.stop'), run: () => chat.cancel(active.id) } : undefined;
@@ -102,6 +143,19 @@
 {/snippet}
 
 {#snippet tools()}
+  {#if vlm}
+    <button
+      type="button"
+      class="round"
+      aria-label={t('chat.image.add')}
+      title={vision ? t('chat.image.add') : t('chat.image.needDownload')}
+      disabled={!vision || chat.attachments.length >= MAX_IMAGES}
+      onclick={() => picker?.click()}
+    >
+      <ImagePlus size={20} aria-hidden="true" />
+    </button>
+    <input bind:this={picker} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden onchange={picked} />
+  {/if}
   <button
     type="button"
     class="round"
@@ -135,6 +189,18 @@
 {/snippet}
 
 {#snippet controls()}
+  {#if vlm && chat.attachments.length}
+    <ul class="attachments" aria-label={t('chat.image.attached')}>
+      {#each chat.attachments as uri, i (i)}
+        <li>
+          <img src={uri} alt={t('chat.image.alt', { n: i + 1 })} />
+          <button type="button" class="remove" aria-label={t('chat.image.remove', { n: i + 1 })} onclick={() => chat.detach(i)}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
   {#if showStats}<div class="stats-float"><StatsPanel {stats} /></div>{/if}
   {#if engineInstall}
     <p class="note note-info setup" role="status">

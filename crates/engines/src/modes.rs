@@ -74,6 +74,17 @@ impl Resolved {
         format!("{} {}", self.model.name, self.variant.label)
     }
 
+    /// The vision projector of a model that can see (ADR 0054), when downloaded.
+    pub fn projector(&self) -> Option<PathBuf> {
+        if !self.model.features.iter().any(|f| f == "vision") {
+            return None;
+        }
+        self.files
+            .iter()
+            .find(|(role, _)| role == lokalsi_core::catalog::ROLE_MMPROJ)
+            .map(|(_, p)| p.clone())
+    }
+
     pub fn main_file(&self) -> Option<PathBuf> {
         self.files
             .iter()
@@ -126,20 +137,22 @@ pub struct LibraryResolver {
 impl LibraryResolver {
     fn local(&self, m: &Model, v: &Variant) -> Option<Vec<(String, PathBuf)>> {
         let installed = self.db.installed_files().ok()?;
-        v.files
-            .iter()
-            .map(|f| {
-                installed
-                    .iter()
-                    .find(|i| i.model_id == m.id && i.variant_id == v.id && i.file_path == f.path)
-                    .map(|i| {
-                        (
-                            f.role.clone().unwrap_or_else(|| "model".into()),
-                            PathBuf::from(&i.local_path),
-                        )
-                    })
-            })
-            .collect()
+        let mut out = Vec::new();
+        for f in &v.files {
+            let found = installed
+                .iter()
+                .find(|i| i.model_id == m.id && i.variant_id == v.id && i.file_path == f.path);
+            match found {
+                Some(i) => out.push((
+                    f.role.clone().unwrap_or_else(|| "model".into()),
+                    PathBuf::from(&i.local_path),
+                )),
+                // A missing vision projector leaves a text-only model (ADR 0054).
+                None if f.is_optional() => {}
+                None => return None,
+            }
+        }
+        Some(out)
     }
 }
 
@@ -345,6 +358,7 @@ impl ModeRunner {
             ctx_size,
             ctx_limit: plan.ctx_limit,
             kv_compact: plan.kv_compact,
+            projector: r.projector(),
         })
     }
 
@@ -391,6 +405,10 @@ impl ModeRunner {
         on_piece: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<(String, String), ModeError> {
         let load = self.load_request(model)?;
+        // Images need a model that sees (ADR 0054); the phone hides the button otherwise.
+        if load.projector.is_none() && messages.iter().any(|m| !m.images.is_empty()) {
+            return Err(ModeError::new("no_vision", "the model cannot see images"));
+        }
         let mut filter = ThinkFilter::default();
         let mut said_thinking = false;
         let out = self
@@ -465,6 +483,7 @@ impl ModeRunner {
             ctx_size: Some(ctx),
             ctx_limit: ctx,
             kv_compact: plan.kv_compact,
+            projector: None,
         })
     }
 

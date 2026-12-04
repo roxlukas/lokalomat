@@ -504,7 +504,9 @@
       "recommended": "zalecany",
       "progressLabel": "Postęp pobierania: {name}",
       "partial": "Brakuje części plików",
-      "downloadMissing": "Pobierz brakujące"
+      "downloadMissing": "Pobierz brakujące",
+      "downloadVision": "Pobierz obsługę obrazów",
+      "visionHint": "Dodatkowy plik, dzięki któremu model widzi obrazy w czacie."
     },
     "details": {
       "languages": "Języki",
@@ -558,6 +560,10 @@
     }
   },
   "errors": {
+    "no_vision": "Ten model nie widzi obrazów. Wybierz Gemma 4.",
+    "image_unsupported": "Tego obrazu nie da się odczytać. Użyj PNG, JPG lub WebP.",
+    "image_too_large": "Obraz jest za duży.",
+    "image_file": "Nie udało się zapisać obrazu.",
     "insufficient_space": "Za mało miejsca na dysku: potrzeba {needed}, wolne {available}.",
     "no_data_dir": "Najpierw wybierz folder danych.",
     "not_gguf": "To nie jest plik GGUF.",
@@ -725,6 +731,18 @@
     "linkLabel": "AI Transformation – strona autora"
   },
   "chat": {
+    "image": {
+      "add": "Dodaj obraz",
+      "describe": "Opisz ten obraz.",
+      "attached": "Obrazy do wysłania",
+      "alt": "Obraz {n}",
+      "remove": "Usuń obraz {n}",
+      "tooMany": "Najwyżej {max} obrazy w jednej wiadomości.",
+      "needDownload": "Pobierz obsługę obrazów w widoku Modele.",
+      "sent": "Wysłany obraz",
+      "zoom": "Powiększ lub zmniejsz",
+      "missing": "Obraz został usunięty."
+    },
     "you": "Ty",
     "assistant": "Odpowiedź modelu",
     "status": {
@@ -1024,6 +1042,11 @@
       "waiting": "Czekam na potwierdzenie"
     },
     "errors": {
+      "no_vision": "Ten model nie widzi obrazów. Wybierz Gemma 4.",
+      "image_unsupported": "Tego obrazu nie da się odczytać. Użyj PNG, JPG lub WebP.",
+      "image_too_large": "Obraz jest za duży.",
+      "image_file": "Nie udało się zapisać obrazu.",
+      "image_missing": "Obraz został usunięty.",
       "unreachable": "Nie widzę komputera. Sprawdź, czy jesteście w tej samej sieci.",
       "local_network": "Zezwól Lokalomatowi na dostęp do urządzeń w sieci lokalnej w ustawieniach telefonu.",
       "tls": "To nie jest Twój komputer albo zmienił się jego certyfikat. Połącz ponownie.",

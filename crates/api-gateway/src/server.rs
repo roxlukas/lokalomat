@@ -555,7 +555,11 @@ async fn serve(
 fn router(shared: Arc<Shared>) -> Router {
     let v1 = Router::new()
         .route("/info", get(info))
-        .route("/chat/completions", post(chat))
+        // Images make chat requests bigger than the 2 MB default (ADR 0054).
+        .route(
+            "/chat/completions",
+            post(chat).layer(axum::extract::DefaultBodyLimit::max(CHAT_MAX_BODY)),
+        )
         .route("/jobs/decision", post(start_decision))
         .route("/jobs/{job_id}", get(job_status))
         .route("/jobs/{job_id}/cancel", post(cancel_job))
@@ -825,11 +829,37 @@ impl Drop for AbortOnDrop {
     }
 }
 
+/// Largest chat request: a long conversation with a few images in it.
+const CHAT_MAX_BODY: usize = 24 * 1024 * 1024;
+/// Most images in one request, all turns together.
+const MAX_REQUEST_IMAGES: usize = 16;
+
+/// Images only on `user` turns, a few per turn and per request, each a real
+/// PNG, JPEG or WebP (ADR 0054). The contents are never logged.
+fn check_images(messages: &[Turn]) -> Result<(), ApiError> {
+    use lokalsi_core::chat_images::{MAX_IMAGES, decode_data_uri};
+    let total: usize = messages.iter().map(|t| t.images.len()).sum();
+    let misplaced = messages
+        .iter()
+        .any(|t| t.images.len() > MAX_IMAGES || (!t.images.is_empty() && t.role != "user"));
+    if total > MAX_REQUEST_IMAGES || misplaced {
+        return Err(ApiError::new(400, "bad_request", "images"));
+    }
+    for uri in messages.iter().flat_map(|t| &t.images) {
+        decode_data_uri(uri).map_err(|e| ApiError::new(400, e.code(), ""))?;
+    }
+    if total > 0 {
+        tracing::debug!(images = total, "chat request with images");
+    }
+    Ok(())
+}
+
 async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Response, ApiError> {
     let req: ChatRequest = json_body(&body)?;
     if req.messages.is_empty() || req.messages.len() > 200 {
         return Err(ApiError::new(400, "bad_request", "messages"));
     }
+    check_images(&req.messages)?;
     if req.stream {
         return chat_stream(&s, req).await;
     }

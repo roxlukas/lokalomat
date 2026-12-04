@@ -504,7 +504,9 @@
       "recommended": "recommended",
       "progressLabel": "Download progress: {name}",
       "partial": "Some files are missing",
-      "downloadMissing": "Download missing"
+      "downloadMissing": "Download missing",
+      "downloadVision": "Download image support",
+      "visionHint": "An extra file that lets the model see images in chat."
     },
     "details": {
       "languages": "Languages",
@@ -558,6 +560,10 @@
     }
   },
   "errors": {
+    "no_vision": "This model can't see images. Choose Gemma 4.",
+    "image_unsupported": "This image can't be read. Use PNG, JPG or WebP.",
+    "image_too_large": "The image is too large.",
+    "image_file": "The image could not be saved.",
     "insufficient_space": "Not enough disk space: {needed} needed, {available} free.",
     "no_data_dir": "Choose a data folder first.",
     "not_gguf": "This is not a GGUF file.",
@@ -725,6 +731,18 @@
     "linkLabel": "AI Transformation – author website"
   },
   "chat": {
+    "image": {
+      "add": "Add image",
+      "describe": "Describe this image.",
+      "attached": "Images to send",
+      "alt": "Image {n}",
+      "remove": "Remove image {n}",
+      "tooMany": "At most {max} images in one message.",
+      "needDownload": "Download image support in the Models view.",
+      "sent": "Sent image",
+      "zoom": "Zoom in or out",
+      "missing": "The image was deleted."
+    },
     "you": "You",
     "assistant": "Model answer",
     "status": {
@@ -1024,6 +1042,11 @@
       "waiting": "Waiting for confirmation"
     },
     "errors": {
+      "no_vision": "This model can't see images. Choose Gemma 4.",
+      "image_unsupported": "This image can't be read. Use PNG, JPG or WebP.",
+      "image_too_large": "The image is too large.",
+      "image_file": "The image could not be saved.",
+      "image_missing": "The image was deleted.",
       "unreachable": "I cannot see the computer. Check that you are on the same network.",
       "local_network": "Allow Lokalomat to access devices on your local network in the phone settings.",
       "tls": "This is not your computer or its certificate changed. Connect again.",
