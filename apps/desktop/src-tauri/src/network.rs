@@ -36,7 +36,7 @@ fn computer_name() -> String {
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
         .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| "Lokalomat".into())
+        .unwrap_or_else(|| "Lubito".into())
 }
 
 async fn status(state: &AppState) -> NetworkStatus {

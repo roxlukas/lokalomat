@@ -1,6 +1,6 @@
 [package]
 name = "lokalsi-hwprobe"
-description = "Lokalomat AI Studio hardware probe: GPU/VRAM, RAM, CPU features, disks, model fit"
+description = "Lubito AI Studio hardware probe: GPU/VRAM, RAM, CPU features, disks, model fit"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

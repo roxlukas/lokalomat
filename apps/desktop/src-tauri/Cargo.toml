@@ -1,6 +1,6 @@
 [package]
 name = "studio-lokalsi"
-description = "Lokalomat AI Studio – local AI studio (desktop shell)"
+description = "Lubito AI Studio – local AI studio (desktop shell)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

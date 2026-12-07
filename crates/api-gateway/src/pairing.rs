@@ -67,7 +67,7 @@ pub struct QrPayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("this is not a Lokalomat pairing code")]
+#[error("this is not a Lubito pairing code")]
 pub struct BadPayload;
 
 impl QrPayload {

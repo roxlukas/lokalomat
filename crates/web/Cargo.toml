@@ -1,6 +1,6 @@
 [package]
 name = "lokalsi-web"
-description = "Lokalomat AI Studio: web_fetch for the chat models – one public page as text (ADR 0050, 0051)"
+description = "Lubito AI Studio: web_fetch for the chat models – one public page as text (ADR 0050, 0051)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

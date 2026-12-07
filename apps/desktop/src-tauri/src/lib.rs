@@ -106,7 +106,7 @@ fn download_config(settings: &AppSettings) -> DownloadConfig {
 
 fn fatal(what: &str, error: &dyn std::fmt::Display) -> ! {
     tracing::error!(error = %error, "{what}");
-    eprintln!("Lokalomat AI Studio: {what}: {error}");
+    eprintln!("Lubito AI Studio: {what}: {error}");
     std::process::exit(1);
 }
 
@@ -216,7 +216,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
     let log = match logging::init(&paths::logs_dir(&home), mode) {
         Ok(handle) => handle,
         Err(e) => {
-            eprintln!("Lokalomat AI Studio: cannot initialise logging: {e}");
+            eprintln!("Lubito AI Studio: cannot initialise logging: {e}");
             std::process::exit(1);
         }
     };
@@ -231,7 +231,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
         arch = sys.arch,
         log_mode = ?mode,
         log_mode_overridden = overridden,
-        "Lokalomat AI Studio starting"
+        "Lubito AI Studio starting"
     );
     if let Some(warning) = &loaded.warning {
         tracing::warn!("{warning}");
@@ -426,7 +426,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
             tauri::async_runtime::block_on(server::stop_server(&state));
             // What the edition started (Pro: speech workers, MCP servers, agent helpers).
             state.ext.exit();
-            tracing::info!("Lokalomat AI Studio stopped");
+            tracing::info!("Lubito AI Studio stopped");
         }
     });
 }

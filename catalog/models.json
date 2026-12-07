@@ -246,6 +246,7 @@
       "publisher": "Qwen (Alibaba)",
       "modality": "llm",
       "engine": "llama-cpp",
+      "min_engine_version": "v1.1.1",
       "params_b": 35.0,
       "active_params_b": 3.0,
       "description_pl": "Nowy model MoE, który część wiedzy trzyma w RAM albo na dysku, więc mniej obciąża kartę graficzną.",

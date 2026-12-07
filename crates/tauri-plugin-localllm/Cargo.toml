@@ -1,6 +1,6 @@
 [package]
 name = "tauri-plugin-localllm"
-description = "Lokalomat AI Studio – on-phone chat model for Android (LiteRT-LM), see docs/plans/android-local-chat.md"
+description = "Lubito AI Studio – on-phone chat model for Android (LiteRT-LM), see docs/plans/android-local-chat.md"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

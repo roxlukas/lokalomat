@@ -330,6 +330,7 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
                 i.model_id == model.id && i.variant_id == variant.id && i.file_path == t.path
             })
         }),
+        min_engine_version: model.min_engine_version.clone(),
     })
 }
 

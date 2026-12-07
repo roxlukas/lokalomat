@@ -59,7 +59,7 @@ describe('phone jobs (ADR 0027)', () => {
     expect(pickFile(song, 'audio/mpeg')?.index).toBe(1);
     expect(pickFile(job('done', { files: [{ index: 0, content_type: 'audio/wav' }] }), 'audio/mpeg')?.index).toBe(0);
     expect(pickFile(job('done'))).toBeNull();
-    expect(fileName('piosenka', song, song.files[1]!)).toBe('lokalomat-piosenka-42.mp3');
-    expect(fileName('../ź', song, { content_type: 'x/y' })).toBe('lokalomat-wynik-42.bin');
+    expect(fileName('piosenka', song, song.files[1]!)).toBe('lubito-piosenka-42.mp3');
+    expect(fileName('../ź', song, { content_type: 'x/y' })).toBe('lubito-wynik-42.bin');
   });
 });

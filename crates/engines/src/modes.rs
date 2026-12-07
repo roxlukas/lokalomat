@@ -370,6 +370,7 @@ impl ModeRunner {
             kv_compact: plan.kv_compact,
             projector: r.projector(),
             ngram_table: r.has_ngram_table(),
+            min_engine_version: r.model.min_engine_version.clone(),
         })
     }
 
@@ -496,6 +497,7 @@ impl ModeRunner {
             kv_compact: plan.kv_compact,
             projector: None,
             ngram_table: false,
+            min_engine_version: r.model.min_engine_version.clone(),
         })
     }
 

@@ -1,13 +1,13 @@
 {
   "app": {
-    "name": "Lokalomat AI Studio",
+    "name": "Lubito AI Studio",
     "skipToContent": "Skip to content",
     "crash": {
       "title": "Something went wrong in this view.",
       "body": "Your data is safe. Please try again.",
       "retry": "Try again"
     },
-    "shortName": "Lokalomat"
+    "shortName": "Lubito"
   },
   "common": {
     "close": "Close",
@@ -588,7 +588,7 @@
     "consent_required": "Tick the consent statement.",
     "no_name": "Give the voice a name.",
     "sample_too_short": "The sample is too short. Keep at least 3 seconds.",
-    "invalid_voice": "This is not a Lokalomat AI Studio voice file.",
+    "invalid_voice": "This is not a Lubito AI Studio voice file.",
     "audio_unsupported": "I can't read this audio file.",
     "no_cloning_model": "First download a voice cloning model in Models.",
     "voice_unsupported": "This model can't speak in another voice.",
@@ -611,7 +611,7 @@
     "key_not_stored": "This key is not in the system store. Create a new key.",
     "claude_missing": "Claude Code was not found on this computer.",
     "bridge_missing": "The bridge is not in this version. Use the HTTP connection.",
-    "claude_failed": "Claude Code did not add Lokalomat. Copy the command and paste it in a terminal.",
+    "claude_failed": "Claude Code did not add Lubito. Copy the command and paste it in a terminal.",
     "preset_name": "The preset name is empty or already taken."
   },
   "downloads": {
@@ -657,7 +657,7 @@
       "start": "Start"
     },
     "welcome": {
-      "title": "Welcome to Lokalomat AI Studio",
+      "title": "Welcome to Lubito AI Studio",
       "body": "AI on your computer. Your data stays with you.",
       "language": "Choose your language"
     },
@@ -930,7 +930,7 @@
     "addressTip": "Local network address. The connection is encrypted and works only with a paired phone.",
     "pair": "Connect phone",
     "qrLabel": "QR code to pair a phone",
-    "scan": "Scan this code with the Lokalomat app on your phone.",
+    "scan": "Scan this code with the Lubito app on your phone.",
     "expires": "The code expires in {time}.",
     "copyLink": "Copy link",
     "copyLinkTip": "The link inside the QR code – paste it in the phone app if scanning does not work.",
@@ -1048,7 +1048,7 @@
       "image_file": "The image could not be saved.",
       "image_missing": "The image was deleted.",
       "unreachable": "I cannot see the computer. Check that you are on the same network.",
-      "local_network": "Allow Lokalomat to access devices on your local network in the phone settings.",
+      "local_network": "Allow Lubito to access devices on your local network in the phone settings.",
       "tls": "This is not your computer or its certificate changed. Connect again.",
       "timeout": "The computer did not answer in time.",
       "connection": "The connection was interrupted.",
@@ -1057,13 +1057,13 @@
       "pairing_expired": "The code expired. Show a new code on the computer.",
       "pairing_busy": "The computer is pairing another phone.",
       "bad_token": "This code is out of date. Show a new code on the computer.",
-      "bad_link": "This is not a Lokalomat code.",
+      "bad_link": "This is not a Lubito code.",
       "not_paired": "Connect the phone to a computer first.",
       "no_model": "The computer has no chat model.",
       "no_media_model": "The computer has no model for this mode.",
       "no_cloning_model": "The computer has no voice cloning model.",
       "audio_unsupported": "The computer cannot read this recording.",
-      "not_in_app": "Works only in the Lokalomat app.",
+      "not_in_app": "Works only in the Lubito app.",
       "expert_only": "Decisions work when the computer is in Expert mode.",
       "empty": "Type something first.",
       "text_too_long": "The text is too long.",
@@ -1135,7 +1135,7 @@
       "phoneTitle": "Run on this phone",
       "phoneBody": "Chat works without a computer or internet.",
       "pairTitle": "Pair with a computer",
-      "pairBody": "Use the models from Lokalomat on your computer."
+      "pairBody": "Use the models from Lubito on your computer."
     },
     "settings": {
       "title": "Settings",
@@ -1144,11 +1144,11 @@
       "addComputer": "Add a computer",
       "models": "Models on this phone",
       "manageModels": "Manage models",
-      "proText": "Do even more when you connect to a computer with Lokalomat Pro.",
+      "proText": "Do even more when you connect to a computer with Lubito Pro.",
       "proAction": "Discover Pro",
       "about": "About",
-      "appName": "Lokalomat for Android",
-      "aboutApp": "Lokalomat for Android chats with AI models on your phone and on your computer.",
+      "appName": "Lubito for Android",
+      "aboutApp": "Lubito for Android chats with AI models on your phone and on your computer.",
       "version": "Version {version}",
       "company": "AI Transformation Łukasz Poźniak",
       "site": "aitransformation.pl",
@@ -1412,8 +1412,8 @@
   },
   "pro": {
     "banner": {
-      "text": "Lokalomat Pro adds images, music, speech and automation.",
-      "action": "See Lokalomat Pro",
+      "text": "Lubito Pro adds images, music, speech and automation.",
+      "action": "See Lubito Pro",
       "close": "Close"
     }
   },

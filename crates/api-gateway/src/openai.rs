@@ -635,7 +635,7 @@ async fn require_key(State(shared): State<Arc<Shared>>, mut req: Request, next: 
             401,
             "invalid_request_error",
             "invalid_api_key",
-            "Missing or wrong access key. Create one in Lokalomat › Serwer.",
+            "Missing or wrong access key. Create one in Lubito › Serwer.",
         )
         .into_response();
     };

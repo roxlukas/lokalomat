@@ -23,7 +23,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONF = JSON.parse(readFileSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
 const VERSION = CONF.version;
 const REPO = 'roxlukas/lokalomat';
-const NAME = 'Lokalomat-AI-Studio';
+const NAME = 'Lubito-AI-Studio';
 const OUT = join(ROOT, 'target', 'release-out', VERSION);
 const BUNDLE = join(ROOT, 'target', 'release', 'bundle');
 
@@ -131,7 +131,7 @@ function publish(notesPath, dirs) {
     'gh',
     [
       'release', 'create', `v${VERSION}`, '--repo', REPO, '--draft',
-      '--title', `Lokalomat AI Studio ${VERSION}`, '--notes-file', notesPath,
+      '--title', `Lubito AI Studio ${VERSION}`, '--notes-file', notesPath,
       ...assets, join(staging, 'latest.json'), join(staging, 'SHA256SUMS.txt'),
     ],
     { stdio: 'inherit' },

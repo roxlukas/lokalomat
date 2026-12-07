@@ -42,9 +42,9 @@ export function formatPercent(fraction: number, locale = 'pl'): string {
   return `${Math.round(fraction * 100).toLocaleString(locale)}%`;
 }
 
-/** `lokalomat-diagnostics-20261111-1430.zip` */
+/** `lubito-diagnostics-20261111-1430.zip` */
 export function diagnosticsFileName(now = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-  return `lokalomat-diagnostics-${stamp}.zip`;
+  return `lubito-diagnostics-${stamp}.zip`;
 }

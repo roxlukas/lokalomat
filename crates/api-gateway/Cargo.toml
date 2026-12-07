@@ -1,6 +1,6 @@
 [package]
 name = "lokalsi-api-gateway"
-description = "Lokalomat AI Studio local API: LAN gateway for the Android client with QR pairing (M5)"
+description = "Lubito AI Studio local API: LAN gateway for the Android client with QR pairing (M5)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

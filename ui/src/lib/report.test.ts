@@ -5,8 +5,8 @@ const base = { description: ' Nie działa czat ', edition: 'free' as const, vers
 
 describe('report a problem', () => {
   it('names the edition in the subject', () => {
-    expect(reportSubject('free', '0.2.1')).toBe('[Lokalomat 0.2.1] Problem report');
-    expect(reportSubject('pro', '0.2.1')).toBe('[Lokalomat Pro 0.2.1] Problem report');
+    expect(reportSubject('free', '0.2.1')).toBe('[Lubito 0.2.1] Problem report');
+    expect(reportSubject('pro', '0.2.1')).toBe('[Lubito Pro 0.2.1] Problem report');
   });
 
   it('adds system info only when allowed', () => {

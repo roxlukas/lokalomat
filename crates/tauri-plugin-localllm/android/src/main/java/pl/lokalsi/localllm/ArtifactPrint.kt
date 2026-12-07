@@ -29,7 +29,7 @@ object ArtifactPrint {
 
             override fun onPageFinished(v: WebView, url: String?) {
                 val manager = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
-                val name = title.ifBlank { "Lokalomat" }
+                val name = title.ifBlank { "Lubito" }
                 manager.print(
                     name,
                     v.createPrintDocumentAdapter(name),

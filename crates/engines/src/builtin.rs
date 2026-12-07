@@ -14,7 +14,7 @@ pub const ARTIFACT_EDIT: &str = "artifact_edit";
 pub const WEB_FETCH: &str = "web_fetch";
 
 /// Name of the "server" the built-in tools show under in the tool cards.
-pub const SERVER_NAME: &str = "Lokalomat";
+pub const SERVER_NAME: &str = "Lubito";
 
 const MAX_TITLE: usize = 120;
 const MAX_CONTENT: usize = 200_000;
