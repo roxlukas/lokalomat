@@ -167,7 +167,7 @@ export function offeredCapabilities(list: ModelView[]): Capability[] {
   return CAPABILITIES.filter((c) => offered[c]);
 }
 
-/** `default` keeps catalogue order; `cat:<name>` sorts by a benchmark category. */
+/** `default` keeps catalogue order with installed models first; `cat:<name>` sorts by a benchmark category. */
 export type SortKey = 'default' | 'overall' | 'speed' | `cat:${string}`;
 
 export function isSortKey(value: string): value is SortKey {
@@ -183,9 +183,10 @@ export function scoreFor(model: ModelView, key: SortKey): number | null {
   return s.categories[key.slice(4)]?.avg ?? null;
 }
 
-/** Highest score first; models without a score keep their order at the end. */
+/** Highest score first; models without a score keep their order at the end.
+ * `default`: catalogue order, installed models always on top. */
 export function sortModels(list: ModelView[], key: SortKey): ModelView[] {
-  if (key === 'default') return list;
+  if (key === 'default') return [...list.filter(isInstalled), ...list.filter((m) => !isInstalled(m))];
   return list
     .map((m, i) => ({ m, i, s: scoreFor(m, key) }))
     .sort((a, b) => {

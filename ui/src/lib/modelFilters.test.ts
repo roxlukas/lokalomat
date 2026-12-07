@@ -187,9 +187,15 @@ describe('sortModels', () => {
   });
 
   it('keeps catalogue order by default and validates keys', () => {
-    expect(sortModels(list, 'default')).toBe(list);
+    expect(sortModels(list, 'default')).toEqual(list);
     expect(isSortKey('cat:Polski')).toBe(true);
     expect(isSortKey('bogus')).toBe(false);
+  });
+
+  it('puts installed models first in catalogue order', () => {
+    const inst = (id: string) => model(id, { variants: [variant('v', { state: 'installed' })] });
+    const mixed = [model('x'), inst('i1'), model('y'), inst('i2')];
+    expect(sortModels(mixed, 'default').map((m) => m.id)).toEqual(['i1', 'i2', 'x', 'y']);
   });
 });
 
