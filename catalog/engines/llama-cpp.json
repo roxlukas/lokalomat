@@ -5,7 +5,7 @@
     "chat"
   ],
   "kind": "native",
-  "version": "v0.9.0",
+  "version": "v1.1.1",
   "license": {
     "name": "MIT",
     "url": "https://github.com/ggml-org/llama.cpp/blob/master/LICENSE"
@@ -13,7 +13,7 @@
   "install": {
     "source": "github-release",
     "repo": "ggml-org/llama.cpp",
-    "tag": "b12110"
+    "tag": "b12977"
   },
   "builds": [
     {
@@ -23,14 +23,14 @@
       "min_driver": 580,
       "files": [
         {
-          "name": "llama-b12110-bin-win-cuda-13.4-x64.zip",
-          "size": 169175655,
-          "sha256": "dc910a969190b5d42e189afd73117f6bbdd8dd8ed6586342c5e0b82cab62c673"
+          "name": "llama-b12977-bin-win-cuda-13.5-x64.zip",
+          "size": 234761095,
+          "sha256": "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e"
         },
         {
-          "name": "cudart-llama-bin-win-cuda-13.4-x64.zip",
-          "size": 423535356,
-          "sha256": "738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668"
+          "name": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+          "size": 426314199,
+          "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
         }
       ]
     },
@@ -40,9 +40,9 @@
       "backend": "cuda",
       "files": [
         {
-          "name": "llama-b12110-bin-win-cuda-12.4-x64.zip",
-          "size": 287014657,
-          "sha256": "1ce755bc3a061889234048f88e33328e17971eaad73c4666cfeb26026b317fee"
+          "name": "llama-b12977-bin-win-cuda-12.4-x64.zip",
+          "size": 375547503,
+          "sha256": "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591"
         },
         {
           "name": "cudart-llama-bin-win-cuda-12.4-x64.zip",
@@ -57,9 +57,9 @@
       "backend": "vulkan",
       "files": [
         {
-          "name": "llama-b12110-bin-win-vulkan-x64.zip",
-          "size": 37661146,
-          "sha256": "9732a5e48887ca54d0bfe4af4324dc85fd56cd8cda19b52df3542fa6ebe6874f"
+          "name": "llama-b12977-bin-win-vulkan-x64.zip",
+          "size": 38599391,
+          "sha256": "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f"
         }
       ]
     },
@@ -69,9 +69,9 @@
       "backend": "cpu",
       "files": [
         {
-          "name": "llama-b12110-bin-win-cpu-x64.zip",
-          "size": 24708445,
-          "sha256": "98901e327c252875accaf2d1bf364e10e868843b0b63468baad1aa945cdc5da2"
+          "name": "llama-b12977-bin-win-cpu-x64.zip",
+          "size": 25598865,
+          "sha256": "1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8"
         }
       ]
     },
@@ -81,9 +81,9 @@
       "backend": "metal",
       "files": [
         {
-          "name": "llama-b12110-bin-macos-arm64.tar.gz",
-          "size": 16650691,
-          "sha256": "4f5b8de12e0b9516658ca6a5764c6ffb3d7c659c3dd538556b1413c7b4050662"
+          "name": "llama-b12977-bin-macos-arm64.tar.gz",
+          "size": 17066377,
+          "sha256": "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9"
         }
       ]
     },
@@ -93,9 +93,9 @@
       "backend": "cpu",
       "files": [
         {
-          "name": "llama-b12110-bin-macos-x64.tar.gz",
-          "size": 12388601,
-          "sha256": "c8094268b6bf62f4998f0e45656fd9f5e2d4afb6b1cd0044d761db64be1dd47d"
+          "name": "llama-b12977-bin-macos-x64.tar.gz",
+          "size": 12780508,
+          "sha256": "3c8fd1a9910907f13bb47481499222bad2ad47d23772347cb1c16663ace83a0f"
         }
       ]
     },
@@ -106,14 +106,14 @@
       "min_driver": 580,
       "files": [
         {
-          "name": "llama-b12110-bin-ubuntu-cuda-13.4-x64.tar.gz",
-          "size": 168275993,
-          "sha256": "2afd2ca540da119570b1dac36b5a2c862bb03a3b789c46661dfa55e600f5b19b"
+          "name": "llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
+          "size": 233670050,
+          "sha256": "2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043"
         },
         {
-          "name": "cudart-llama-b12110-bin-ubuntu-cuda-13.4-x64.tar.gz",
-          "size": 440232657,
-          "sha256": "9b1110161943882ec85c8e9ae641075ee8c962a50f8f1e36534ee65ea1e56ed9"
+          "name": "cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
+          "size": 444080262,
+          "sha256": "3be25df1d65371c4d7bba014ed12b8c4f2fcc557c3df2202b781503b6b876ba2"
         }
       ]
     },
@@ -123,14 +123,14 @@
       "backend": "cuda",
       "files": [
         {
-          "name": "llama-b12110-bin-ubuntu-cuda-12.8-x64.tar.gz",
-          "size": 187314621,
-          "sha256": "4af1e1da23661db4a5b84b29aae16ebc053df689c5b8b1427c4670f2c6406d8c"
+          "name": "llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
+          "size": 229754183,
+          "sha256": "894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9"
         },
         {
-          "name": "cudart-llama-b12110-bin-ubuntu-cuda-12.8-x64.tar.gz",
-          "size": 594371477,
-          "sha256": "6f1d562086d84ae85df880d3711079ec225602b51d530608e5001600625067dd"
+          "name": "cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
+          "size": 594373580,
+          "sha256": "55bdcd57443b431f9397a7256dc9d292ceb9b001e452405be0d72662bc948964"
         }
       ]
     },
@@ -140,9 +140,9 @@
       "backend": "vulkan",
       "files": [
         {
-          "name": "llama-b12110-bin-ubuntu-vulkan-x64.tar.gz",
-          "size": 35858360,
-          "sha256": "a5d741940956ec62e8783aee7e5a4c7c761af867d6f027c3277a51e1a3ac59b0"
+          "name": "llama-b12977-bin-ubuntu-vulkan-x64.tar.gz",
+          "size": 36505403,
+          "sha256": "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
         }
       ]
     },
@@ -152,9 +152,9 @@
       "backend": "cpu",
       "files": [
         {
-          "name": "llama-b12110-bin-ubuntu-x64.tar.gz",
-          "size": 23051958,
-          "sha256": "368227edcc229be5f9bed16a2223d79b5e41d0ac2e19bcf5825e82291c060e55"
+          "name": "llama-b12977-bin-ubuntu-x64.tar.gz",
+          "size": 23770604,
+          "sha256": "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b"
         }
       ]
     }

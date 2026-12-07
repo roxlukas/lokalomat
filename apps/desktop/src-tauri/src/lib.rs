@@ -186,6 +186,7 @@ fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         server::api_key_secret,
         server::revoke_api_key,
         server::server_log,
+        server::server_board,
         jobs::get_memory,
         jobs::release_memory,
         jobs::list_jobs,

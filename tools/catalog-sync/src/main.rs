@@ -137,7 +137,7 @@ async fn run(
             }
             if variant.files.iter().all(|f| f.size > 0) {
                 variant.memory_estimate_mb =
-                    estimate_memory_mb(model.modality, variant.total_size());
+                    estimate_memory_mb(model.modality, variant.memory_size());
             }
         }
     }

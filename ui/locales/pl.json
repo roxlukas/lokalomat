@@ -1370,6 +1370,30 @@
     "log": "Ostatnie zapytania",
     "noLog": "Tu pojawią się zapytania od programów.",
     "logNote": "Nie zapisujemy treści zapytań ani odpowiedzi.",
+    "board": {
+      "title": "Modele na serwerze",
+      "empty": "Model załaduje się przy pierwszym zapytaniu.",
+      "status": {
+        "loading": "Ładowanie",
+        "ready": "Gotowy",
+        "prompt_processing": "Czyta zapytanie",
+        "generating": "Pisze"
+      },
+      "speed": "{tps} tok/s",
+      "from": "dla: {key}",
+      "waiting": "w kolejce: {count}",
+      "copyIdTip": "Kopiuj nazwę modelu, którą podajesz w zapytaniu (pole model).",
+      "decision": "Decyzje",
+      "ngram": {
+        "ram": "Tablica n-gramów: RAM",
+        "disk": "Tablica n-gramów: dysk"
+      },
+      "ngramTip": "Przy 32 GB wolnego RAM tablica trafia do RAM, przy mniej jest czytana z dysku.",
+      "ctx": "Kontekst {count} tys.",
+      "size": "{gb} GB",
+      "last": "Ostatnia odpowiedź: {count} tok, {tps} tok/s",
+      "lastTokens": "Ostatnia odpowiedź: {count} tok"
+    },
     "defaultModel": "domyślny",
     "cols": {
       "time": "Czas",

@@ -219,6 +219,21 @@ impl GpuInfo {
     }
 }
 
+/// RAM free right now in MB (the OS "available" figure, which counts the file
+/// cache it can drop). `None` when it cannot be read.
+pub fn available_ram_mb() -> Option<u64> {
+    match System::new() {
+        Ok(mut sys) => {
+            sys.refresh_memory();
+            Some(sys.available_memory() / (1024 * 1024))
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "cannot read free memory");
+            None
+        }
+    }
+}
+
 /// Full probe. Takes up to a few hundred milliseconds (NVML init, disk
 /// enumeration) – call it off the UI thread.
 pub fn probe() -> HardwareProfile {

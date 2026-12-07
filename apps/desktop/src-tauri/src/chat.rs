@@ -324,6 +324,12 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
         ctx_limit: plan.ctx_limit,
         kv_compact: plan.kv_compact,
         projector,
+        // Its second shard must be installed too: llama.cpp loads it next to the first.
+        ngram_table: variant.ngram_table().is_some_and(|t| {
+            installed.iter().any(|i| {
+                i.model_id == model.id && i.variant_id == variant.id && i.file_path == t.path
+            })
+        }),
     })
 }
 

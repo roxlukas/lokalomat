@@ -542,6 +542,34 @@ impl crate::openai::ServerBackend for ModesServer {
             })
         })
     }
+
+    fn loaded(&self) -> Vec<crate::openai::LoadedSlot> {
+        let [chat, decision] = self.modes.slots();
+        [
+            (crate::openai::Slot::Chat, chat),
+            (crate::openai::Slot::Decision, decision),
+        ]
+        .into_iter()
+        .filter_map(|(slot, v)| {
+            let m = v.model?;
+            Some(crate::openai::LoadedSlot {
+                slot,
+                loading: v.loading,
+                id: model_id(&m.model_id, &m.variant_id),
+                name: m.name,
+                memory_mb: m.memory_estimate_mb,
+                ctx: m.ctx,
+                ngram: v.ngram.map(|n| {
+                    match n {
+                        lokalsi_engines::llama::NgramPlacement::Ram => "ram",
+                        lokalsi_engines::llama::NgramPlacement::Disk => "disk",
+                    }
+                    .to_owned()
+                }),
+            })
+        })
+        .collect()
+    }
 }
 
 #[cfg(test)]

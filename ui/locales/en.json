@@ -1370,6 +1370,30 @@
     "log": "Recent requests",
     "noLog": "Requests from programs show up here.",
     "logNote": "We do not store the content of requests or answers.",
+    "board": {
+      "title": "Models on the server",
+      "empty": "A model loads with the first request.",
+      "status": {
+        "loading": "Loading",
+        "ready": "Ready",
+        "prompt_processing": "Reading prompt",
+        "generating": "Generating"
+      },
+      "speed": "{tps} tok/s",
+      "from": "for: {key}",
+      "waiting": "queued: {count}",
+      "copyIdTip": "Copy the model name you send in a request (the model field).",
+      "decision": "Decisions",
+      "ngram": {
+        "ram": "N-gram table: RAM",
+        "disk": "N-gram table: disk"
+      },
+      "ngramTip": "With 32 GB of free RAM the table loads into RAM; with less it is read from the disk.",
+      "ctx": "Context {count}k",
+      "size": "{gb} GB",
+      "last": "Last answer: {count} tok, {tps} tok/s",
+      "lastTokens": "Last answer: {count} tok"
+    },
     "defaultModel": "default",
     "cols": {
       "time": "Time",

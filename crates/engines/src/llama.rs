@@ -58,6 +58,43 @@ pub struct LaunchExtras {
     pub draft: Option<DraftLaunch>,
     /// Vision projector of the model (ADR 0054).
     pub projector: Option<PathBuf>,
+    /// Where the n-gram embedding table of a split GGUF lives (ADR 0058).
+    pub ngram: Option<NgramPlacement>,
+}
+
+/// Where llama.cpp keeps an n-gram embedding table (Qwen4, ADR 0058). The
+/// table never goes to the graphics card; a token reads only a few rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NgramPlacement {
+    /// Read whole into RAM at load (`--lazy-mode off`): fastest tokens.
+    Ram,
+    /// Rows read from the disk on demand (`--lazy-mode on`, needs mmap).
+    Disk,
+}
+
+/// Free RAM from which the n-gram table is loaded into RAM (ADR 0058).
+pub const NGRAM_RAM_MIN_MB: u64 = 32 * 1024;
+
+impl NgramPlacement {
+    /// RAM with at least [`NGRAM_RAM_MIN_MB`] free, else the disk. Unknown
+    /// free memory reads from the disk: it always works.
+    pub fn for_free_ram(free_mb: Option<u64>) -> Self {
+        match free_mb {
+            Some(mb) if mb >= NGRAM_RAM_MIN_MB => NgramPlacement::Ram,
+            _ => NgramPlacement::Disk,
+        }
+    }
+
+    pub fn args(self) -> [&'static str; 4] {
+        // `-ot` keeps the table's tensor on the CPU side, `-lzm` decides
+        // whether its rows stay resident or are read from the file.
+        let lazy = match self {
+            NgramPlacement::Ram => "off",
+            NgramPlacement::Disk => "on",
+        };
+        ["-ot", "per_layer_token_embd=CPU", "-lzm", lazy]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +136,9 @@ impl LaunchExtras {
         }
         if let Some(p) = &self.projector {
             args.extend(["--mmproj".to_owned(), p.to_string_lossy().into_owned()]);
+        }
+        if let Some(n) = self.ngram {
+            args.extend(n.args().map(str::to_owned));
         }
         args
     }
@@ -1009,6 +1049,40 @@ mod tests {
     }
 
     #[test]
+    fn ngram_table_goes_to_ram_only_with_32_gb_free() {
+        assert_eq!(
+            NgramPlacement::for_free_ram(Some(40_000)),
+            NgramPlacement::Ram
+        );
+        assert_eq!(
+            NgramPlacement::for_free_ram(Some(32_768)),
+            NgramPlacement::Ram
+        );
+        assert_eq!(
+            NgramPlacement::for_free_ram(Some(32_767)),
+            NgramPlacement::Disk
+        );
+        assert_eq!(NgramPlacement::for_free_ram(None), NgramPlacement::Disk);
+        let ram = LaunchExtras {
+            ngram: Some(NgramPlacement::Ram),
+            ..LaunchExtras::default()
+        };
+        assert_eq!(
+            ram.args(),
+            ["-ot", "per_layer_token_embd=CPU", "-lzm", "off"]
+        );
+        let disk = LaunchExtras {
+            ngram: Some(NgramPlacement::Disk),
+            ..LaunchExtras::default()
+        };
+        assert_eq!(disk.args()[3], "on");
+        assert!(
+            LaunchExtras::default().args().is_empty(),
+            "other models get no flags"
+        );
+    }
+
+    #[test]
     fn compact_kv_adds_flash_attention_and_q8_cache() {
         let mut config = ServerConfig {
             binary: PathBuf::from("llama-server"),
@@ -1041,6 +1115,7 @@ mod tests {
                 n_max: Some(16),
             }),
             projector: None,
+            ngram: None,
         };
         let spec = launch_args(&config, 1, "t");
         assert_eq!(

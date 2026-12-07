@@ -38,6 +38,27 @@ export const mockServer: import('./ipc').ServerStatus = {
   keys: [],
 };
 
+/**
+ * Models on the server in the preview (ADR 0058): the chat model goes through a
+ * 20-second loop of reading the prompt, writing and waiting, so the cards move.
+ */
+function mockBoard(): import('./ipc').BoardModel[] {
+  const t = (Date.now() / 1000) % 20;
+  const chat: import('./ipc').BoardModel = {
+    slot: 'chat', id: 'qwen4-35b-a3b:ud_iq4_xs', name: 'Qwen4 35B A3B IQ4_XS', memory_mb: 22547, ctx: 131072, ngram: 'disk',
+    status: 'ready', tokens: 0, tokens_per_second: null, key: null, waiting: 0, last_tokens: 512, last_tokens_per_second: 38.4,
+  };
+  if (t < 2) Object.assign(chat, { status: 'prompt_processing', key: 'Claude Code', waiting: 1 });
+  else if (t < 14) {
+    const tokens = Math.floor((t - 2) * 38.4);
+    Object.assign(chat, { status: 'generating', key: 'Claude Code', tokens, tokens_per_second: tokens > 1 ? 38.4 : null });
+  }
+  return [chat, {
+    slot: 'decision', id: 'basal-2.0-4.5b:q8_0', name: 'Basal 2.0 4.5B Q8_0', memory_mb: 5800, ctx: 16384, ngram: null,
+    status: t > 16 ? 'loading' : 'ready', tokens: 0, tokens_per_second: null, key: null, waiting: 0, last_tokens: null, last_tokens_per_second: null,
+  }];
+}
+
 /** Decision models look installed in the preview, so the "Decyzje" mode can be designed. */
 const MOCK_INSTALLED = new Set(['basal-2.0-4.5b/q8_0', ...readLocal<string[]>('lokalsi.mock-installed', [])]);
 let mockJobId = 1000;
@@ -232,7 +253,7 @@ export async function mockCall(command: string, args?: Record<string, unknown>):
         {
           id: 'llama-cpp',
           name: 'llama.cpp',
-          version: 'v0.9.0',
+          version: 'v1.1.1',
           capabilities: ['chat'],
           license: 'MIT',
           state: 'not_installed',
@@ -327,6 +348,8 @@ export async function mockCall(command: string, args?: Record<string, unknown>):
     case 'revoke_api_key':
       mockServer.keys = mockServer.keys.filter((k) => k.id !== args?.id);
       return mockServer;
+    case 'server_board':
+      return mockServer.running ? mockBoard() : [];
     case 'server_log':
       return mockServer.running
         ? [{ at: Math.floor(Date.now() / 1000), key: 'Goose', method: 'POST', path: '/v1/chat/completions', model: 'qwen3.5-4b:q4_k_m', status: 200, duration_ms: 812, stream: true }]

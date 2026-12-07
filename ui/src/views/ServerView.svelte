@@ -5,7 +5,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Plus from '@lucide/svelte/icons/plus';
   import { getLocale, t } from '../lib/i18n/index.svelte';
-  import { inTauri, ipc, type ServerLogEntry, type ServerStatus } from '../lib/ipc';
+  import { inTauri, ipc, type BoardModel, type ServerLogEntry, type ServerStatus } from '../lib/ipc';
   import { describeError } from '../lib/feedback';
   import { settings } from '../lib/settings.svelte';
   import ViewHost from '../lib/components/ViewHost.svelte';
@@ -19,6 +19,8 @@
 
   let server = $state<ServerStatus | null>(null);
   let log = $state<ServerLogEntry[]>([]);
+  /** Models on the server, like LM Studio's list (ADR 0058). */
+  let board = $state<BoardModel[]>([]);
   let error = $state('');
   let busy = $state(false);
   let keyName = $state('');
@@ -53,8 +55,31 @@
     const timer = setInterval(() => {
       if (server?.running) void ipc.serverLog().then((l) => (log = l)).catch(() => undefined);
     }, 3000);
-    return () => clearInterval(timer);
+    // The token counter runs up while a model writes: ask often.
+    const fast = setInterval(() => {
+      if (server?.running && tab === 'server') void ipc.serverBoard().then((b) => (board = b)).catch(() => undefined);
+      else if (board.length) board = [];
+    }, 500);
+    return () => {
+      clearInterval(timer);
+      clearInterval(fast);
+    };
   });
+
+  const STATUS_CODE: Record<BoardModel['status'], string> = {
+    loading: 'LOADING',
+    ready: 'READY',
+    prompt_processing: 'PROMPT_PROCESSING',
+    generating: 'GENERATING',
+  };
+
+  function gb(mb: number): string {
+    return (mb / 1024).toLocaleString(getLocale(), { maximumFractionDigits: 1 });
+  }
+
+  function tps(v: number): string {
+    return v.toLocaleString(getLocale(), { maximumFractionDigits: 1 });
+  }
 
   async function act(fn: () => Promise<ServerStatus | void>) {
     error = '';
@@ -213,6 +238,51 @@
       <span id="srv-ctx-hint" class="muted small">{t('server.contextHint')}</span>
     </div>
   </section>
+
+  {#if server?.running}
+  <section aria-labelledby="srv-models">
+    <h2 id="srv-models">{t('server.board.title')}</h2>
+    {#if board.length === 0}
+      <p class="muted small">{t('server.board.empty')}</p>
+    {:else}
+      <ul class="board">
+        {#each board as m (m.slot)}
+          <li class="card" class:active={m.status !== 'ready'}>
+            <div class="card-top">
+              <span class="badge {m.status}" title={STATUS_CODE[m.status]}>
+                {t(`server.board.status.${m.status}`)}{#if m.status === 'generating'}&nbsp;<span class="count">{m.tokens}</span>{/if}
+              </span>
+              {#if m.status === 'generating' && m.tokens_per_second !== null}
+                <span class="muted small mono">{t('server.board.speed', { tps: tps(m.tokens_per_second) })}</span>
+              {/if}
+              {#if m.key && m.status !== 'loading'}<span class="muted small">{t('server.board.from', { key: m.key })}</span>{/if}
+              {#if m.waiting > 0}<span class="muted small">{t('server.board.waiting', { count: m.waiting })}</span>{/if}
+            </div>
+            <div class="card-row">
+              <strong class="model-name">{m.name}</strong>
+              <code class="model-id">{m.id}</code>
+              <button type="button" class="btn small" onclick={() => copy(m.id, `model:${m.slot}`)} title={t('server.board.copyIdTip')}>
+                <Copy size={14} aria-hidden="true" />{copied === `model:${m.slot}` ? t('jobs.copied') : t('server.copy')}
+              </button>
+              <span class="spacer"></span>
+              {#if m.slot === 'decision'}<span class="meta">{t('server.board.decision')}</span>{/if}
+              {#if m.ngram}<span class="meta" title={t('server.board.ngramTip')}>{t(`server.board.ngram.${m.ngram}`)}</span>{/if}
+              {#if m.ctx}<span class="meta">{t('server.board.ctx', { count: Math.round(m.ctx / 1024) })}</span>{/if}
+              {#if m.memory_mb}<span class="meta">{t('server.board.size', { gb: gb(m.memory_mb) })}</span>{/if}
+            </div>
+            {#if m.status === 'ready' && m.last_tokens !== null}
+              <p class="muted small">
+                {m.last_tokens_per_second !== null
+                  ? t('server.board.last', { count: m.last_tokens, tps: tps(m.last_tokens_per_second) })
+                  : t('server.board.lastTokens', { count: m.last_tokens })}
+              </p>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+  {/if}
 
   <section aria-labelledby="srv-keys">
     <h2 id="srv-keys">{t('server.keys')}</h2>
@@ -494,6 +564,113 @@
 
   tr.bad td {
     color: var(--error);
+  }
+
+  .board {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .card {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+    background: var(--surface-2);
+    transition: border-color var(--dur-fast) var(--ease);
+  }
+
+  .card.active {
+    border-color: var(--accent);
+  }
+
+  .card-top,
+  .card-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .badge {
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-s);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .badge.ready {
+    background: var(--ok-bg);
+    color: var(--ok);
+  }
+
+  .badge.loading {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+
+  .badge.prompt_processing {
+    background: var(--info-bg);
+    color: var(--info);
+  }
+
+  .badge.generating {
+    background: var(--busy-bg);
+    color: var(--busy);
+  }
+
+  .badge.loading,
+  .badge.prompt_processing {
+    animation: pulse 1.4s var(--ease) infinite;
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.55;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .badge.loading,
+    .badge.prompt_processing {
+      animation: none;
+    }
+  }
+
+  .count {
+    display: inline-block;
+    min-width: 4ch;
+    text-align: right;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .model-id {
+    color: var(--accent);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .meta {
+    padding: 2px var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-s);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    white-space: nowrap;
   }
 
   .btn.small {
