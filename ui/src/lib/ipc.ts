@@ -915,6 +915,28 @@ export interface McpSetup {
   stdio_json: string | null;
 }
 
+/** A model on the local server with what it does now, like LM Studio (ADR 0058). */
+export interface BoardModel {
+  slot: 'chat' | 'decision' | 'image' | 'stt' | 'tts' | 'music';
+  /** `<model>:<variant>`, the id agents send. */
+  id: string;
+  name: string;
+  memory_mb: number;
+  ctx: number;
+  /** Where the n-gram table of the model is kept (Qwen4). */
+  ngram: 'ram' | 'disk' | null;
+  status: 'loading' | 'ready' | 'prompt_processing' | 'generating';
+  /** Tokens written in the current answer, counting up. */
+  tokens: number;
+  tokens_per_second: number | null;
+  /** Name of the key that sent the current request. */
+  key: string | null;
+  /** Requests waiting for this model. */
+  waiting: number;
+  last_tokens: number | null;
+  last_tokens_per_second: number | null;
+}
+
 /** One line of "Ostatnie zapytania" (no prompt or answer content). */
 export interface ServerLogEntry {
   at: number;
@@ -1124,6 +1146,7 @@ export const ipc = {
   apiKeySecret: (id: string) => call<string>('api_key_secret', { id }),
   revokeApiKey: (id: string) => call<ServerStatus>('revoke_api_key', { id }),
   serverLog: () => call<ServerLogEntry[]>('server_log'),
+  serverBoard: () => call<BoardModel[]>('server_board'),
   getNetwork: () => call<NetworkStatus>('get_network'),
   setLanSharing: (enabled: boolean, port?: number) => call<NetworkStatus>('set_lan_sharing', { enabled, port: port ?? null }),
   startPairing: () => call<PairingView>('start_pairing'),

@@ -23,8 +23,8 @@ use tokio_util::sync::CancellationToken;
 use crate::llama::{ChatMessage, ChatParams};
 use crate::queue::{DecisionRequest, JobQueue};
 use crate::service::{
-    EngineService, LoadRequest, MAX_SERVER_CTX, Upstream, chosen_ctx, ctx_plan, ctx_plan_up_to,
-    error_codes,
+    EngineService, LoadRequest, MAX_SERVER_CTX, SlotView, Upstream, chosen_ctx, ctx_plan,
+    ctx_plan_up_to, error_codes,
 };
 
 /// A failure with a code the UI translates (`jobs.errors.*` / `errors.*`).
@@ -83,6 +83,11 @@ impl Resolved {
             .iter()
             .find(|(role, _)| role == lokalsi_core::catalog::ROLE_MMPROJ)
             .map(|(_, p)| p.clone())
+    }
+
+    /// The variant is a split GGUF with an n-gram embedding table (ADR 0058).
+    pub fn has_ngram_table(&self) -> bool {
+        self.variant.ngram_table().is_some()
     }
 
     pub fn main_file(&self) -> Option<PathBuf> {
@@ -299,6 +304,11 @@ impl ModeRunner {
         &self.decider
     }
 
+    /// The chat and decision slots of llama.cpp, as the Serwer view lists them (ADR 0058).
+    pub fn slots(&self) -> [SlotView; 2] {
+        [self.llm.slot_view(), self.decider.slot_view()]
+    }
+
     /// Waits for a media job: cancels it when `cancel` fires, then returns the stored job.
     pub async fn wait_job(
         &self,
@@ -359,6 +369,7 @@ impl ModeRunner {
             ctx_limit: plan.ctx_limit,
             kv_compact: plan.kv_compact,
             projector: r.projector(),
+            ngram_table: r.has_ngram_table(),
         })
     }
 
@@ -484,6 +495,7 @@ impl ModeRunner {
             ctx_limit: ctx,
             kv_compact: plan.kv_compact,
             projector: None,
+            ngram_table: false,
         })
     }
 

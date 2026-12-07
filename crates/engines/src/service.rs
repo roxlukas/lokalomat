@@ -299,6 +299,22 @@ pub struct LoadRequest {
     pub kv_compact: bool,
     /// Vision projector (`--mmproj`) of a model that can see (ADR 0054).
     pub projector: Option<PathBuf>,
+    /// The model is a split GGUF with an n-gram embedding table (ADR 0058):
+    /// it loads into RAM or stays on the disk, by free RAM.
+    pub ngram_table: bool,
+}
+
+/// One `llama-server` slot as the Serwer view lists it (ADR 0058).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SlotView {
+    /// [`EngineService::slot`].
+    pub slot: String,
+    /// Starting with [`Self::model`] being loaded.
+    pub loading: bool,
+    /// The model loaded, or being loaded.
+    pub model: Option<LoadedModel>,
+    /// Where the n-gram table of the model is kept, for a model with one.
+    pub ngram: Option<llama::NgramPlacement>,
 }
 
 impl LoadRequest {
@@ -348,6 +364,8 @@ struct Inner {
     install_cancel: Option<CancellationToken>,
     server: Option<RunningServer>,
     loaded: Option<LoadedModel>,
+    /// The model `llama-server` is starting with (Serwer view, ADR 0058).
+    loading: Option<LoadedModel>,
     /// `-ngl` the loaded model was started with (not on `LoadedModel`, which
     /// other crates build; ADR 0036).
     /// Inspector arguments the running server was started with.
@@ -414,6 +432,7 @@ impl EngineService {
                 install_cancel: None,
                 server: None,
                 loaded: None,
+                loading: None,
                 loaded_extras: LaunchExtras::default(),
                 error: None,
             }),
@@ -475,6 +494,7 @@ impl EngineService {
                 install_cancel: None,
                 server: None,
                 loaded: None,
+                loading: None,
                 loaded_extras: LaunchExtras::default(),
                 error: None,
             }),
@@ -508,6 +528,22 @@ impl EngineService {
     /// The model loaded in this slot, if any.
     pub fn loaded(&self) -> Option<LoadedModel> {
         self.lock().loaded.clone()
+    }
+
+    /// What this slot holds now, for the Serwer view (ADR 0058).
+    pub fn slot_view(&self) -> SlotView {
+        let inner = self.lock();
+        let loading = inner.loading.is_some();
+        SlotView {
+            slot: self.slot.clone(),
+            loading,
+            model: inner.loading.clone().or_else(|| inner.loaded.clone()),
+            ngram: if loading {
+                None
+            } else {
+                inner.loaded.as_ref().and(inner.loaded_extras.ngram)
+            },
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -851,6 +887,7 @@ impl EngineService {
         let loaded = self.lock().loaded.clone();
         let path = self.lock().server.as_ref().map(|s| s.model_path.clone());
         let projector = self.lock().loaded_extras.projector.clone();
+        let ngram_table = self.lock().loaded_extras.ngram.is_some();
         self.stop_server().await;
         if let (Some(loaded), Some(path)) = (loaded, path) {
             let req = LoadRequest {
@@ -864,6 +901,7 @@ impl EngineService {
                 ctx_limit: loaded.ctx,
                 kv_compact: loaded.kv_compact,
                 projector,
+                ngram_table,
             };
             let ctx = req.context(&[]);
             let _guard = self.generation.lock().await;
@@ -899,6 +937,27 @@ impl EngineService {
         }
         self.set_state(EngineState::Starting, None);
         let extras = self.launch_extras(req);
+        if let Some(n) = extras.ngram {
+            tracing::info!(model = %req.model_id, placement = ?n, "n-gram table placement chosen by free RAM");
+        }
+        let loading = LoadedModel {
+            model_id: req.model_id.clone(),
+            variant_id: req.variant_id.clone(),
+            name: req.name.clone(),
+            memory_estimate_mb: req.memory_estimate_mb,
+            since: now_secs(),
+            ctx,
+            kv_compact: req.kv_compact,
+        };
+        self.lock().loading = Some(loading.clone());
+        // Cleared however the start ends (success, error or cancel).
+        struct ClearLoading<'a>(&'a EngineService);
+        impl Drop for ClearLoading<'_> {
+            fn drop(&mut self) {
+                self.0.lock().loading = None;
+            }
+        }
+        let _clear = ClearLoading(self);
         let config = ServerConfig {
             binary,
             model_path: req.path.clone(),
@@ -914,14 +973,10 @@ impl EngineService {
                 {
                     let mut inner = self.lock();
                     inner.server = Some(server);
+                    inner.loading = None;
                     inner.loaded = Some(LoadedModel {
-                        model_id: req.model_id.clone(),
-                        variant_id: req.variant_id.clone(),
-                        name: req.name.clone(),
-                        memory_estimate_mb: req.memory_estimate_mb,
                         since: now_secs(),
-                        ctx,
-                        kv_compact: req.kv_compact,
+                        ..loading
                     });
                     inner.loaded_extras = extras.clone();
                 }
@@ -1081,7 +1136,30 @@ impl EngineService {
             cpu_threads: params.cpu_threads,
             draft,
             projector: req.projector.clone(),
+            ngram: self.ngram_placement(req),
         }
+    }
+
+    /// Where the n-gram table of `req` goes (ADR 0058). While the same model
+    /// stays loaded its placement stays too: a table read into RAM lowers the
+    /// free RAM, and measuring again would reload it onto the disk.
+    fn ngram_placement(&self, req: &LoadRequest) -> Option<llama::NgramPlacement> {
+        if !req.ngram_table {
+            return None;
+        }
+        {
+            let inner = self.lock();
+            if let Some(loaded) = &inner.loaded
+                && loaded.model_id == req.model_id
+                && loaded.variant_id == req.variant_id
+                && inner.loaded_extras.ngram.is_some()
+            {
+                return inner.loaded_extras.ngram;
+            }
+        }
+        Some(llama::NgramPlacement::for_free_ram(
+            lokalsi_hwprobe::available_ram_mb(),
+        ))
     }
 
     /// The installed GGUF model file of a variant (not a vision projector).
@@ -2294,6 +2372,7 @@ mod tests {
             ctx_limit: 8192,
             kv_compact: true,
             projector: None,
+            ngram_table: false,
         };
         assert_eq!(req.context(&tools), 8192, "auto is capped by memory");
         req.ctx_size = Some(65536);
@@ -2379,6 +2458,7 @@ mod tests {
             ctx_limit: 4096,
             kv_compact: false,
             projector: None,
+            ngram_table: false,
         };
         let q = lokalsi_core::decisions::Question {
             id: "q".into(),
@@ -2434,6 +2514,7 @@ mod tests {
             ctx_limit: DEFAULT_CTX,
             kv_compact: false,
             projector: None,
+            ngram_table: false,
         };
         Arc::clone(&s)
             .run_chat(reply.id, req, ChatParams::default())

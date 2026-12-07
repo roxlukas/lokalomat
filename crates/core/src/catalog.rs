@@ -95,12 +95,21 @@ pub struct ModelFile {
 
 /// Role of a llama.cpp vision projector (ADR 0054).
 pub const ROLE_MMPROJ: &str = "mmproj";
+/// Role of the n-gram embedding table of a split GGUF (Qwen4, ADR 0058): the
+/// second shard, loaded by llama.cpp next to the first one. It stays off the
+/// graphics card, in RAM or read from the disk.
+pub const ROLE_NGRAM: &str = "ngram";
 
 impl ModelFile {
     /// A file the model also runs without: a vision projector added to an
     /// installed model later must not make it unusable (ADR 0054).
     pub fn is_optional(&self) -> bool {
         self.role.as_deref() == Some(ROLE_MMPROJ)
+    }
+
+    /// The n-gram embedding table of a split GGUF (ADR 0058).
+    pub fn is_ngram_table(&self) -> bool {
+        self.role.as_deref() == Some(ROLE_NGRAM)
     }
 
     pub fn has_valid_sha256(&self) -> bool {
@@ -142,13 +151,29 @@ impl Variant {
     }
 
     /// Bytes read for every token: the files without the optional vision
-    /// projector, which only runs on images (ADR 0054).
+    /// projector, which only runs on images (ADR 0054), and without the
+    /// n-gram table, of which a token reads a few rows (ADR 0058).
     pub fn weights_size(&self) -> u64 {
         self.files
             .iter()
-            .filter(|f| !f.is_optional())
+            .filter(|f| !f.is_optional() && !f.is_ngram_table())
             .map(|f| f.size)
             .sum()
+    }
+
+    /// Bytes [`estimate_memory_mb`] is computed from: every file but the n-gram
+    /// table, which stays off the graphics card in RAM or on the disk (ADR 0058).
+    pub fn memory_size(&self) -> u64 {
+        self.files
+            .iter()
+            .filter(|f| !f.is_ngram_table())
+            .map(|f| f.size)
+            .sum()
+    }
+
+    /// The n-gram embedding table of the variant, if it has one (ADR 0058).
+    pub fn ngram_table(&self) -> Option<&ModelFile> {
+        self.files.iter().find(|f| f.is_ngram_table())
     }
 }
 
@@ -433,6 +458,27 @@ mod tests {
         assert!(is_sha256(&"a".repeat(64)));
         assert!(!is_sha256(&"A".repeat(64)));
         assert!(!is_sha256("TODO-z-HF-API"));
+    }
+
+    /// ADR 0058: the n-gram table is downloaded and required, but it does not
+    /// count towards graphics memory or the bytes read per token.
+    #[test]
+    fn ngram_table_stays_out_of_the_memory_estimate() {
+        let c = Catalog::embedded().unwrap();
+        let q = c.model("qwen4-35b-a3b").expect("Qwen4 in the catalogue");
+        let v = &q.variants[0];
+        let table = v.ngram_table().expect("an n-gram table");
+        assert!(!table.is_optional(), "the model does not load without it");
+        assert_eq!(v.memory_size(), v.total_size() - table.size);
+        assert_eq!(
+            v.memory_estimate_mb,
+            estimate_memory_mb(Modality::Llm, v.memory_size())
+        );
+        assert!(v.weights_size() < v.memory_size(), "no projector, no table");
+        // Both shards land in the variant folder side by side, as llama.cpp expects.
+        let names: Vec<_> = v.files.iter().map(ModelFile::local_path).collect();
+        assert!(names.contains(&"Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"));
+        assert!(names.contains(&"Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"));
     }
 
     #[test]

@@ -77,6 +77,7 @@ async fn main() {
         ctx_limit: plan.ctx_limit,
         kv_compact: plan.kv_compact,
         projector: None,
+        ngram_table: false,
     };
     let messages = [ChatMessage {
         role: "user".into(),

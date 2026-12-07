@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use lokalsi_api_gateway::backend::ModesServer;
-use lokalsi_api_gateway::openai::{LogEntry, OpenAiServer, ServerConfig};
+use lokalsi_api_gateway::openai::{BoardModel, LogEntry, OpenAiServer, ServerConfig};
 use lokalsi_core::api_keys::{ApiKey, ApiKeys};
 use lokalsi_core::{secrets, settings};
 use serde::Serialize;
@@ -190,6 +190,20 @@ pub async fn revoke_api_key(id: String, state: State<'_, AppState>) -> Res<Serve
         tracing::warn!(error = %e, "cannot remove the key from the credential store");
     }
     Ok(status(&state).await)
+}
+
+/// "Modele na serwerze": loaded models with LOADING / READY / PROMPT_PROCESSING /
+/// GENERATING and a live token count (ADR 0058). Polled while the view is open.
+#[tauri::command]
+pub async fn server_board(state: State<'_, AppState>) -> Res<Vec<BoardModel>> {
+    tracing::trace!(command = "server_board");
+    Ok(state
+        .server
+        .lock()
+        .await
+        .as_ref()
+        .map(|s| s.board())
+        .unwrap_or_default())
 }
 
 /// "Ostatnie zapytania" (no prompt or answer content).
