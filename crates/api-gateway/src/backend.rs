@@ -66,13 +66,13 @@ impl ModesBackend {
         list
     }
 
-    /// The stored job when `device` started it (image, song or decision).
+    /// The stored job when `device` started it (image, song, speech or decision).
     fn own_job(&self, device: &str, job_id: i64) -> Option<Job> {
         let job = Jobs::new(self.modes.db()).get(job_id).ok()??;
         let ours = job.inputs["source"]["device"].as_str() == Some(device)
             && matches!(
                 job.kind,
-                JobKind::Image | JobKind::Music | JobKind::Decision
+                JobKind::Image | JobKind::Music | JobKind::Tts | JobKind::Decision
             );
         ours.then_some(job)
     }
@@ -713,6 +713,23 @@ mod tests {
         let types: Vec<_> = v.files.iter().map(|f| f.content_type.as_str()).collect();
         assert_eq!(types, ["audio/wav", "audio/mpeg"]);
         assert_eq!(v.progress, Some(1.0));
+
+        // Speech (ADR 0037): the phone follows it and gets the WAV to play.
+        let tts = jobs.create(JobKind::Tts, &new).unwrap();
+        jobs.set_source(tts.id, &device_source("a")).unwrap();
+        let v = b.job("a", tts.id).unwrap();
+        assert_eq!((v.kind.as_str(), v.status.as_str()), ("tts", "queued"));
+        jobs.save_outputs(
+            tts.id,
+            &json!({ "files": [out.join("tts-1.wav")] }),
+            None,
+            None,
+        )
+        .unwrap();
+        jobs.set_status(tts.id, JobStatus::Done, None).unwrap();
+        let v = b.job("a", tts.id).unwrap();
+        let types: Vec<_> = v.files.iter().map(|f| f.content_type.as_str()).collect();
+        assert_eq!(types, ["audio/wav"]);
 
         // Failed: only the error code reaches the phone, not paths.
         let img = jobs.create(JobKind::Image, &new).unwrap();
