@@ -46,6 +46,10 @@ class Chats {
   /** The open chat; a new one gets an id once its first message is saved. */
   currentId = $state<string | null>(null);
   messages = $state<Turn[]>([]);
+  /** An answer is being written: the list keeps the open chat until it ends. */
+  busy = $state(false);
+  /** Grows each time the user opens a chat or starts one from the list: the chat comes to the front. */
+  picked = $state(0);
 
   /** Keeps the open chat (call after each question and reply). */
   save() {

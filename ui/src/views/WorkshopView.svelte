@@ -6,7 +6,6 @@
   import Square from '@lucide/svelte/icons/square';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import EmptyState from '../lib/components/EmptyState.svelte';
-  import SessionDrawer from '../lib/components/SessionDrawer.svelte';
   import ViewHost from '../lib/components/ViewHost.svelte';
   import { registeredWorkshopModes } from '../lib/edition/registry';
   import { t } from '../lib/i18n/index.svelte';
@@ -15,7 +14,8 @@
   import { isAudioPath } from '../lib/media';
   import { settings } from '../lib/settings.svelte';
   import { isSendKey, sendKeyAria, sendKeyHint } from '../lib/sendKey';
-  import { readLocal, writeLocal } from '../lib/storage';
+  import { writeLocal } from '../lib/storage';
+  import { rail } from '../lib/rail.svelte';
   import { MODE_KEY, workshop } from '../lib/workshop.svelte';
   import '../styles/workshop.css';
   import ArtifactViewer from '../lib/artifacts/ArtifactViewer.svelte';
@@ -30,16 +30,12 @@
    * each mode shows and does comes from its panel (`views/workshop/*Panel.svelte`),
    * which the edition registered.
    */
-  const DRAWER_KEY = 'lokalsi.sessions-open';
-
-  let drawerOpen = $state(readLocal<boolean>(DRAWER_KEY, true));
   let streamEl: HTMLElement | undefined = $state();
 
   const modes = registeredWorkshopModes();
   let visibleModes = $derived(modes.filter((m) => settings.value.expert || !m.expert));
   let active = $derived(modes.find((m) => m.id === workshop.mode));
   let view = $derived(workshop.view);
-  /** The chat list belongs to the chat: the other modes get the full width. */
   let chatMode = $derived(workshop.mode === 'chat');
 
   // Remember the last mode between visits.
@@ -102,11 +98,6 @@
     };
   });
 
-  function toggleDrawer() {
-    drawerOpen = !drawerOpen;
-    writeLocal(DRAWER_KEY, drawerOpen);
-  }
-
   // Alt+1…7 switches the mode (PRD §9.3 V2); numbers follow the visible modes.
   function onKeydown(event: KeyboardEvent) {
     if (!event.altKey || event.ctrlKey || event.metaKey) return;
@@ -161,7 +152,6 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="workshop">
-  {#if drawerOpen && chatMode}<SessionDrawer />{/if}
   <div class="main">
     <div class="stream" bind:this={streamEl} onscroll={onScroll}>
       {#if view?.hasOutput && view.output}
@@ -194,10 +184,10 @@
         {#if chatMode}<button
           type="button"
           class="icon-btn"
-          aria-pressed={drawerOpen}
+          aria-pressed={rail.expanded}
           aria-label={t('chat.sessions.toggle')}
           title={t('chat.sessions.toggle')}
-          onclick={toggleDrawer}
+          onclick={() => rail.toggle()}
         >
           <PanelLeft size={16} aria-hidden="true" />
         </button>{/if}

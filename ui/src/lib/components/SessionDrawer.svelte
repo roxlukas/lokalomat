@@ -8,6 +8,17 @@
   import { getLocale, t } from '../i18n/index.svelte';
   import { chat } from '../chat.svelte';
   import { describeError } from '../feedback';
+  import { router } from '../router.svelte';
+  import { workshop } from '../workshop.svelte';
+  import { rail } from '../rail.svelte';
+
+  /** The list sits in the main sidebar on every view: a chat opens in the Workshop. */
+  function toChat() {
+    workshop.mode = 'chat';
+    if (router.current !== 'workshop') router.go('workshop');
+    // On a narrow window the list covers the chat: get it out of the way.
+    if (window.matchMedia('(max-width: 640px)').matches && rail.expanded) rail.toggle();
+  }
 
   let editing = $state<number | null>(null);
   let draft = $state('');
@@ -41,7 +52,7 @@
 </script>
 
 <aside class="drawer" aria-label={t('chat.sessions.title')}>
-  <button type="button" class="btn new" onclick={() => chat.startNew()}>
+  <button type="button" class="btn new" onclick={() => (chat.startNew(), toChat())}>
     <Plus size={16} aria-hidden="true" />{t('chat.sessions.new')}
   </button>
   <label class="search">
@@ -70,7 +81,7 @@
               />
             </form>
           {:else}
-            <button type="button" class="open" onclick={() => act(() => chat.open(s.id))} aria-current={s.id === chat.currentId ? 'true' : undefined}>
+            <button type="button" class="open" onclick={() => (toChat(), act(() => chat.open(s.id)))} aria-current={s.id === chat.currentId ? 'true' : undefined}>
               <span class="title">{#if s.pinned}<Pin size={12} aria-label={t('chat.sessions.pinned')} />{/if}{s.title || t('chat.sessions.untitled')}</span>
               <span class="when">{day(s.updated_at)}</span>
             </button>
@@ -99,12 +110,11 @@
 <style>
   .drawer {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: var(--space-2);
-    width: 260px;
+    min-height: 0;
     padding: var(--space-3);
-    border-right: 1px solid var(--border);
-    background: var(--surface);
     overflow-y: auto;
   }
 

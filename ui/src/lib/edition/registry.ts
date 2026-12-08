@@ -19,6 +19,8 @@ export interface ViewDef {
   /** Shown only in Expert mode (PRD §15: hide what is too hard for most users). */
   expert?: boolean;
   load: Loader;
+  /** The view's own list in the expanded sidebar, in place of the chats (ADR 0062). */
+  rail?: Loader;
 }
 
 /** A mode of the Workshop (chat, image, speech…); its panel is loaded when it opens. */

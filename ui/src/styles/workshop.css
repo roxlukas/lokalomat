@@ -314,15 +314,6 @@
   font-size: var(--text-xs);
 }
 
-@media (max-width: 720px) {
-  .workshop .drawer {
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 20;
-    box-shadow: var(--shadow);
-  }
-}
-
 /* The input box (as on the phone, ADR 0051): the text on top, round buttons under it. */
 .workshop .command-bar .composer {
   container-type: inline-size;

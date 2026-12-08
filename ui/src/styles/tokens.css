@@ -35,7 +35,7 @@
   /* layout */
   --header-h: 52px;
   --rail-w: 60px;
-  --rail-w-expanded: 208px;
+  --rail-w-expanded: 260px;
   --inspector-w: 320px;
 
   /* pairing QR code: always dark on light, also in the dark theme (scanners need it) */

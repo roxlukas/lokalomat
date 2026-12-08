@@ -29,6 +29,11 @@ html.pair-scan .app > :not(.screen) {
   visibility: hidden;
 }
 
+/* Tablets (ADR 0061): screens keep to a centred column this wide. */
+:root {
+  --column: 760px;
+}
+
 /* The phone is read at arm's length: every text one step larger than on the computer. */
 :root {
   --text-xs: 13px;
