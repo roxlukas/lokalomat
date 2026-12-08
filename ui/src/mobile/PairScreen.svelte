@@ -403,4 +403,11 @@
     font-weight: 700;
     letter-spacing: 0.1em;
   }
+
+  /* Tablets (ADR 0061): a centred column. */
+  @media (min-width: 600px) {
+    .screen {
+      padding-inline: max(var(--space-4), var(--safe-left), calc((100% - var(--column)) / 2));
+    }
+  }
 </style>

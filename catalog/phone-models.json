@@ -5,8 +5,8 @@
       "id": "gemma-4-e2b",
       "name": "Gemma 4 E2B",
       "publisher": "Google",
-      "description_pl": "Mały i szybki model do rozmów na telefonie. Dobrze pisze po polsku.",
-      "description_en": "A small, fast model for chatting on the phone. Writes Polish well.",
+      "description_pl": "Mały i szybki model do rozmów bez komputera. Dobrze pisze po polsku.",
+      "description_en": "A small, fast model for chatting without a computer. Writes Polish well.",
       "params_b": 2.0,
       "languages": [
         "pl",
@@ -34,8 +34,8 @@
       "id": "gemma-4-e4b",
       "name": "Gemma 4 E4B",
       "publisher": "Google",
-      "description_pl": "Większy model, odpowiada lepiej, ale potrzebuje telefonu z dużą pamięcią.",
-      "description_en": "A bigger model that answers better but needs a phone with a lot of memory.",
+      "description_pl": "Większy model, odpowiada lepiej, ale potrzebuje urządzenia z dużą pamięcią.",
+      "description_en": "A bigger model that answers better but needs a device with a lot of memory.",
       "params_b": 4.0,
       "languages": [
         "pl",
@@ -62,8 +62,8 @@
       "id": "qwen2.5-1.5b",
       "name": "Qwen2.5 1.5B",
       "publisher": "Alibaba",
-      "description_pl": "Mały model na słabsze telefony. Po polsku pisze gorzej niż Gemma.",
-      "description_en": "A small model for weaker phones. Writes Polish worse than Gemma.",
+      "description_pl": "Mały model na słabsze urządzenia. Po polsku pisze gorzej niż Gemma.",
+      "description_en": "A small model for weaker devices. Writes Polish worse than Gemma.",
       "params_b": 1.5,
       "languages": [
         "en",

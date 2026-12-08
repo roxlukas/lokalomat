@@ -285,6 +285,8 @@
     display: grid;
     gap: var(--space-3);
     width: 100%;
+    max-width: var(--column);
+    margin-inline: auto;
     padding: var(--space-5) var(--space-4) max(var(--space-6), var(--safe-bottom));
     border-top: 1px solid var(--border);
     border-radius: var(--radius-l) var(--radius-l) 0 0;
@@ -299,5 +301,12 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+
+  /* Tablets (ADR 0061): a centred column. */
+  @media (min-width: 600px) {
+    .settings {
+      padding-inline: max(var(--space-4), var(--safe-left), calc((100% - var(--column)) / 2));
+    }
   }
 </style>

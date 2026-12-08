@@ -79,4 +79,11 @@
   .muted {
     color: var(--text-muted);
   }
+
+  /* Tablets (ADR 0061): a centred column. */
+  @media (min-width: 600px) {
+    .welcome {
+      padding-inline: max(var(--space-4), var(--safe-left), calc((100% - var(--column)) / 2));
+    }
+  }
 </style>

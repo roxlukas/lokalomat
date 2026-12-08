@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import ArrowLeft from 'phosphor-svelte/lib/ArrowLeftIcon';
   import CaretDown from 'phosphor-svelte/lib/CaretDownIcon';
   import ChartBar from 'phosphor-svelte/lib/ChartBarIcon';
   import Check from 'phosphor-svelte/lib/CheckIcon';
@@ -40,6 +41,9 @@
   const CHOSEN_KEY = 'lokalsi.mobile.local.model';
   const STATS_KEY = 'lokalsi.mobile.local.stats';
   const WEB_KEY = 'lokalsi.mobile.local.web';
+
+  /** `onModelsClosed`: the user left the list of models for the chat (back button or the chat list). */
+  let { onModelsClosed }: { onModelsClosed?: () => void } = $props();
 
   let info = $state<PhoneModels | null>(null);
   let chosen = $state(readLocal<string>(CHOSEN_KEY, ''));
@@ -123,6 +127,21 @@
       void refresh();
     }
   });
+
+  // A chat picked or started from the list (side panel or drawer): back to the chat.
+  let seenPick = chats.picked;
+  $effect(() => {
+    const picked = chats.picked;
+    if (picked === seenPick) return;
+    seenPick = picked;
+    if (managing && current) closeModels();
+  });
+
+  /** Leaves the list of models for the chat. */
+  function closeModels() {
+    managing = false;
+    onModelsClosed?.();
+  }
 
   // The loaded model takes a few GB of memory: free it when this screen goes away.
   onDestroy(() => {
@@ -358,6 +377,11 @@
 
 {#if managing || !current}
   <section class="models" aria-labelledby="models-title">
+    {#if current}
+      <button type="button" class="btn back" onclick={closeModels}>
+        <ArrowLeft size={20} aria-hidden="true" />{t('mobile.local.backToChat')}
+      </button>
+    {/if}
     <h2 id="models-title">{t('mobile.local.chooseTitle')}</h2>
     <p class="muted small">{t('mobile.local.chooseBody')}</p>
     {#if share.pending}<p class="note note-info">{t('mobile.share.needModel')}</p>{/if}
@@ -394,7 +418,7 @@
       </article>
     {/each}
     {#if current}
-      <button type="button" class="btn big" onclick={() => (managing = false)}>{t('common.close')}</button>
+      <button type="button" class="btn big" onclick={closeModels}>{t('common.close')}</button>
     {/if}
   </section>
 {:else}
@@ -483,6 +507,10 @@
   .models {
     display: grid;
     gap: var(--space-3);
+  }
+
+  .back {
+    justify-self: start;
   }
 
   .models h2 {

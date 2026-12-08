@@ -33,7 +33,9 @@
   import { IMAGE_TYPES, MAX_IMAGES, imageFiles, prepareImage } from '../lib/images';
   import { keepImage, readImage, withImages } from './images';
   import { follow } from './follow';
+  import ChatList from './ChatList.svelte';
   import MobileChatBar from './MobileChatBar.svelte';
+  import { layout } from './layout.svelte';
   import MobileDecision from './MobileDecision.svelte';
   import MobileGallery from './MobileGallery.svelte';
   import MobileLocalChat from './MobileLocalChat.svelte';
@@ -321,11 +323,23 @@
     }
   }
 
+  /** "Manage models" was opened from the chat with the computer: going back returns there. */
+  let modelsFromComputer = false;
+
   function openModels() {
+    modelsFromComputer = !onPhone && status?.paired === true;
     settings = false;
     source.set('local');
     source.openModels = true;
     stopChecks();
+  }
+
+  function modelsClosed() {
+    if (!modelsFromComputer) return;
+    modelsFromComputer = false;
+    if (!status?.paired) return;
+    source.set('computer');
+    void connect();
   }
 
   /** Sends what is typed, or `shared`: the first question of a shared item (ADR 0054). */
@@ -510,6 +524,9 @@
   }
 
   let tabs = $derived(TABS.filter(visible));
+
+  /** A wide screen keeps the chat list open on the left of the chat (ADR 0061). */
+  let side = $derived(layout.wide && (onPhone || tab === 'chat'));
 </script>
 
 {#if status === null}
@@ -525,7 +542,7 @@
     <PairScreen overlay onPaired={paired} onClose={() => (pairing = false)} />
   {/if}
 {:else}
-  <div class="app">
+  <div class="app" class:with-side={side}>
     <header>
       <div class="who">
         <label class="source">
@@ -561,6 +578,13 @@
       </div>
     </header>
 
+    {#if side}
+      <aside class="side" aria-labelledby="side-title">
+        <h2 id="side-title">{t('mobile.chats.title')}</h2>
+        <ChatList />
+      </aside>
+    {/if}
+
     {#if pairing}
       <PairScreen overlay onPaired={paired} onClose={() => (pairing = false)} />
     {/if}
@@ -578,7 +602,7 @@
 
     <main class:solo={onPhone}>
       {#if onPhone}
-        <MobileLocalChat />
+        <MobileLocalChat onModelsClosed={modelsClosed} />
       {:else}
       {#if error}<p class="note note-error" role="alert">{error}</p>{/if}
       {#if online === false}
@@ -876,6 +900,61 @@
     color: var(--text-muted);
     font-family: var(--font-mono);
     font-size: var(--text-s);
+  }
+
+  /* A wide screen (ADR 0061): the chat list on the left, like Gemini on a tablet. */
+  .app.with-side {
+    grid-template-areas:
+      'header header'
+      'side main'
+      'side nav';
+    grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  }
+
+  .app.with-side > header {
+    grid-area: header;
+  }
+
+  .app.with-side > main {
+    grid-area: main;
+  }
+
+  .app.with-side > nav {
+    grid-area: nav;
+  }
+
+  .side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-height: 0;
+    padding: var(--space-4) var(--space-3) max(var(--space-4), var(--safe-bottom));
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .side h2 {
+    margin: 0 var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-s);
+    font-weight: 600;
+  }
+
+  /* From 600px (tablets): one centred column, not lines across the whole screen. */
+  @media (min-width: 600px) {
+    main > :global(*) {
+      width: 100%;
+      max-width: var(--column);
+      margin-inline: auto;
+    }
+
+    /* The conversation scrolls at the edge of the screen; its text keeps to the column. */
+    main > :global(.chat-stream) {
+      max-width: none;
+      padding-inline: max(0px, calc((100% - var(--column)) / 2));
+    }
   }
 
   nav {
