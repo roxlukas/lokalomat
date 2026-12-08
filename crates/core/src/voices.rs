@@ -310,7 +310,7 @@ pub fn export_zip(voice: &Voice, sample: &Path, dest: &Path) -> Result<(), Voice
         consent_text: voice.consent_text.clone(),
         consent_at: voice.consent_at,
         created_at: voice.created_at,
-        software: format!("Lokalomat AI Studio {}", env!("CARGO_PKG_VERSION")),
+        software: format!("Lubito AI Studio {}", env!("CARGO_PKG_VERSION")),
     };
     let wav = std::fs::read(sample)?;
     let tmp = dest.with_extension("partial");

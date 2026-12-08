@@ -494,6 +494,7 @@ fn custom_model(row: &CustomModelRow) -> Model {
         }],
         tags: vec![],
         benchmark: vec![],
+        min_engine_version: None,
     }
 }
 

@@ -302,6 +302,9 @@ pub struct LoadRequest {
     /// The model is a split GGUF with an n-gram embedding table (ADR 0058):
     /// it loads into RAM or stays on the disk, by free RAM.
     pub ngram_table: bool,
+    /// Oldest engine version that runs the model (catalog `min_engine_version`,
+    /// ADR 0059): an older installed engine is updated before the load.
+    pub min_engine_version: Option<String>,
 }
 
 /// One `llama-server` slot as the Serwer view lists it (ADR 0058).
@@ -341,6 +344,9 @@ pub enum EngineError {
     Install(#[from] InstallError),
     #[error("no build of {0} for this computer")]
     NoBuild(String),
+    /// The model needs a newer engine than the catalogue offers (ADR 0059).
+    #[error("this model needs {name} {needs} or newer")]
+    TooOld { name: String, needs: String },
     #[error("the engine is not installed")]
     NotInstalled,
     #[error("an installation is already running")]
@@ -605,16 +611,57 @@ impl EngineService {
     /// Plug and play (PRD §15): installs the best build for this computer if
     /// the engine is missing; waits for an installation already in progress.
     pub async fn ensure_installed(self: &Arc<Self>) -> Result<(), EngineError> {
+        self.ensure_installed_for(None).await
+    }
+
+    /// True when the engine is installed and at least `min` (ADR 0059).
+    pub fn engine_ready(&self, min: Option<&str>) -> bool {
+        self.installed().ok().flatten().is_some_and(|i| {
+            min.is_none_or(|m| lokalsi_core::catalog::engine_version_at_least(&i.version, m))
+        })
+    }
+
+    /// [`Self::ensure_installed`] for a model that needs engine version `min`
+    /// or newer (ADR 0059): an older installed engine is updated to the
+    /// catalogue's version, keeping the build the user has (CUDA, Vulkan...).
+    pub async fn ensure_installed_for(
+        self: &Arc<Self>,
+        min: Option<&str>,
+    ) -> Result<(), EngineError> {
         if let Some(primary) = &self.primary {
-            return Box::pin(primary.ensure_installed()).await;
+            return Box::pin(primary.ensure_installed_for(min)).await;
         }
         let _lock = self.install_lock.lock().await;
-        if self.installed()?.is_some() {
+        let Some(installed) = self.installed()? else {
+            tracing::info!(engine = %self.manifest.id, "engine missing, installing automatically");
+            let profile = self.profile();
+            return self.install_locked(None, profile.as_ref()).await;
+        };
+        let Some(min) =
+            min.filter(|m| !lokalsi_core::catalog::engine_version_at_least(&installed.version, m))
+        else {
             return Ok(());
+        };
+        if !lokalsi_core::catalog::engine_version_at_least(&self.manifest.version, min) {
+            return Err(EngineError::TooOld {
+                name: self.manifest.name.clone(),
+                needs: min.to_owned(),
+            });
         }
-        tracing::info!(engine = %self.manifest.id, "engine missing, installing automatically");
+        tracing::info!(
+            engine = %self.manifest.id,
+            installed = %installed.version,
+            needed = %min,
+            to = %self.manifest.version,
+            "engine too old for the model, updating automatically"
+        );
         let profile = self.profile();
-        self.install_locked(None, profile.as_ref()).await
+        let build = self
+            .manifest
+            .build(&installed.build_id)
+            .is_some()
+            .then_some(installed.build_id.as_str());
+        self.install_locked(build, profile.as_ref()).await
     }
 
     pub fn set_engines_dir(&self, dir: PathBuf) {
@@ -902,6 +949,7 @@ impl EngineService {
                 kv_compact: loaded.kv_compact,
                 projector,
                 ngram_table,
+                min_engine_version: None,
             };
             let ctx = req.context(&[]);
             let _guard = self.generation.lock().await;
@@ -924,6 +972,13 @@ impl EngineService {
             return Ok(());
         }
         self.stop_server().await;
+        // Paths that did not prepare the engine (preload, decisions) update it here (ADR 0059).
+        let min_engine = req.min_engine_version.as_deref();
+        if self.installed().ok().flatten().is_some() && !self.engine_ready(min_engine) {
+            self.ensure_installed_for(min_engine)
+                .await
+                .map_err(|e| (error_codes::ENGINE_INSTALL, e.to_string()))?;
+        }
         let installed = self.installed().ok().flatten().ok_or((
             error_codes::ENGINE_MISSING,
             "engine not installed".to_owned(),
@@ -1309,11 +1364,13 @@ impl EngineService {
             }
         };
 
-        // Plug and play: install the engine on first use, the user just waits.
-        if self.installed().ok().flatten().is_none() {
+        // Plug and play: install the engine on first use, or update it when the
+        // model needs a newer one (ADR 0059); the user just waits.
+        let min_engine = model.min_engine_version.as_deref();
+        if !self.engine_ready(min_engine) {
             self.update_message(message_id, MessageStatus::Preparing, None);
             let installed = tokio::select! {
-                r = self.ensure_installed() => r,
+                r = self.ensure_installed_for(min_engine) => r,
                 _ = cancel.cancelled() => {
                     self.update_message(message_id, MessageStatus::Cancelled, None);
                     return;
@@ -1819,10 +1876,11 @@ impl EngineService {
         on_status: &mut (dyn FnMut(MessageStatus) + Send),
     ) -> Result<(String, String), (&'static str, String)> {
         let interrupted = || (error_codes::INTERRUPTED, "cancelled".to_owned());
-        if self.installed().ok().flatten().is_none() {
+        let min_engine = model.min_engine_version.as_deref();
+        if !self.engine_ready(min_engine) {
             on_status(MessageStatus::Preparing);
             tokio::select! {
-                r = self.ensure_installed() => r.map_err(|e| (error_codes::ENGINE_INSTALL, e.to_string()))?,
+                r = self.ensure_installed_for(min_engine) => r.map_err(|e| (error_codes::ENGINE_INSTALL, e.to_string()))?,
                 _ = cancel.cancelled() => return Err(interrupted()),
             }
         }
@@ -2373,6 +2431,7 @@ mod tests {
             kv_compact: true,
             projector: None,
             ngram_table: false,
+            min_engine_version: None,
         };
         assert_eq!(req.context(&tools), 8192, "auto is capped by memory");
         req.ctx_size = Some(65536);
@@ -2408,6 +2467,35 @@ mod tests {
             "without a hardware profile only the CPU build is offered"
         );
         assert!(st.builds[0].recommended);
+    }
+
+    /// ADR 0059: a model that needs a newer engine than the installed one
+    /// does not count the engine as ready; a need the catalogue cannot meet
+    /// is a clear error, not a download.
+    #[tokio::test]
+    async fn a_model_can_ask_for_a_newer_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = service(dir.path());
+        assert!(!s.engine_ready(None), "nothing installed");
+        s.db.conn()
+            .execute(
+                "INSERT INTO installed_engines (engine_id, build_id, version, backend, dir, installed_at)
+                 VALUES ('llama-cpp', 'win-cuda13', 'v0.9.0', 'cuda', ?1, 0)",
+                params![dir.path().join("engines").to_string_lossy()],
+            )
+            .unwrap();
+        assert!(s.engine_ready(None));
+        assert!(s.engine_ready(Some("v0.9.0")));
+        assert!(!s.engine_ready(Some("v1.1.1")), "Qwen4 needs b12977");
+        let decider = EngineService::second_slot(&s, "llama-cpp-decision");
+        assert!(
+            !decider.engine_ready(Some("v1.1.1")),
+            "the slots share the install"
+        );
+        s.ensure_installed_for(Some("v0.9.0")).await.unwrap();
+        let err = s.ensure_installed_for(Some("v99.0.0")).await.unwrap_err();
+        assert!(matches!(err, EngineError::TooOld { .. }), "{err}");
+        assert_eq!(s.installed().unwrap().unwrap().version, "v0.9.0");
     }
 
     #[tokio::test]
@@ -2459,6 +2547,7 @@ mod tests {
             kv_compact: false,
             projector: None,
             ngram_table: false,
+            min_engine_version: None,
         };
         let q = lokalsi_core::decisions::Question {
             id: "q".into(),
@@ -2515,6 +2604,7 @@ mod tests {
             kv_compact: false,
             projector: None,
             ngram_table: false,
+            min_engine_version: None,
         };
         Arc::clone(&s)
             .run_chat(reply.id, req, ChatParams::default())

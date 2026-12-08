@@ -4,6 +4,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Lokalomat AI Studio nagrywa próbkę głosu do biblioteki głosów. / Lokalomat AI Studio records a voice sample for the voice library.</string>
+  <string>Lubito AI Studio nagrywa próbkę głosu do biblioteki głosów. / Lubito AI Studio records a voice sample for the voice library.</string>
 </dict>
 </plist>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI upgrade from "Lokalomat AI Studio" to "Lubito AI Studio" (ADR 0060).
+
+  The major upgrade removes the old product, but Tauri's template skips
+  RemoveShortcuts during an upgrade (it keeps shortcuts that have the same
+  name). After the rename the old shortcuts would stay and point to a deleted
+  program, and the new desktop shortcut would not be made, because the
+  template only makes one on an upgrade when a shortcut with the new name
+  is already there. This fragment removes the old shortcuts and makes the
+  desktop shortcut again when the user had one.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Property Id="LUBITO_OLD_DESKTOP_LNK">
+      <DirectorySearch Id="LubitoOldDesktopSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="LubitoOldDesktopFile" Name="Lokalomat AI Studio.lnk" />
+      </DirectorySearch>
+    </Property>
+
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Directory Id="LubitoOldProgramsFolder" Name="Lokalomat AI Studio" />
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramFiles64Folder">
+      <Directory Id="LubitoOldInstallDir" Name="Lokalomat AI Studio" />
+    </DirectoryRef>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="LubitoRemoveOldShortcuts" Guid="*">
+        <RemoveFile Id="LubitoOldStartMenuLnk" Directory="LubitoOldProgramsFolder" Name="Lokalomat AI Studio.lnk" On="install" />
+        <RemoveFolder Id="LubitoOldProgramsFolderRm" Directory="LubitoOldProgramsFolder" On="install" />
+        <RemoveFile Id="LubitoOldDesktopLnk" Directory="DesktopFolder" Name="Lokalomat AI Studio.lnk" On="install" />
+        <RemoveFile Id="LubitoOldUninstallLnk" Directory="LubitoOldInstallDir" Name="Uninstall Lokalomat AI Studio.lnk" On="install" />
+        <RemoveFolder Id="LubitoOldInstallDirRm" Directory="LubitoOldInstallDir" On="install" />
+        <RegistryValue Root="HKCU" Key="Software\[Manufacturer]\[ProductName]" Name="Old Shortcuts Removed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="LubitoDesktopShortcutFromOld" Guid="*">
+        <Condition>WIX_UPGRADE_DETECTED AND LUBITO_OLD_DESKTOP_LNK AND NOT DESKTOPSHORTCUTEXISTS</Condition>
+        <Shortcut Id="LubitoDesktopShortcut" Name="Lubito AI Studio" Description="Runs Lubito AI Studio" Target="[!Path]" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKCU" Key="Software\[Manufacturer]\[ProductName]" Name="Desktop Shortcut From Old" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

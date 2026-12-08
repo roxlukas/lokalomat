@@ -1,6 +1,6 @@
 [package]
 name = "lokalsi-core"
-description = "Lokalomat AI Studio core: settings, logging, diagnostics, storage, catalog, downloads"
+description = "Lubito AI Studio core: settings, logging, diagnostics, storage, catalog, downloads"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

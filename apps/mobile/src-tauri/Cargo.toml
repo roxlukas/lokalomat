@@ -1,6 +1,6 @@
 [package]
 name = "lokalomat-mobile"
-description = "Lokalomat AI Studio – Android client: uses the paired computer's modes (M5, V9)"
+description = "Lubito AI Studio – Android client: uses the paired computer's modes (M5, V9)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

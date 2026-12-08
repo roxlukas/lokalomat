@@ -1,6 +1,6 @@
 [package]
 name = "lokalsi-phone-models"
-description = "Lokalomat AI Studio: models that run on the phone itself – catalog, download, storage (docs/plans/android-local-chat.md)"
+description = "Lubito AI Studio: models that run on the phone itself – catalog, download, storage (docs/plans/android-local-chat.md)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

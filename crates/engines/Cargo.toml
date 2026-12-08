@@ -1,6 +1,6 @@
 [package]
 name = "lokalsi-engines"
-description = "Lokalomat AI Studio engine adapters (llama.cpp, installer, VRAM scheduler, job queue)"
+description = "Lubito AI Studio engine adapters (llama.cpp, installer, VRAM scheduler, job queue)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

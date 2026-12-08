@@ -23,6 +23,6 @@ describe('eta', () => {
 
 describe('diagnosticsFileName', () => {
   it('stamps date and time', () => {
-    expect(diagnosticsFileName(new Date(2026, 10, 11, 9, 5))).toBe('lokalomat-diagnostics-20261111-0905.zip');
+    expect(diagnosticsFileName(new Date(2026, 10, 11, 9, 5))).toBe('lubito-diagnostics-20261111-0905.zip');
   });
 });

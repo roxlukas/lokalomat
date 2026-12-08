@@ -78,6 +78,7 @@ async fn main() {
         kv_compact: plan.kv_compact,
         projector: None,
         ngram_table: false,
+        min_engine_version: None,
     };
     let messages = [ChatMessage {
         role: "user".into(),

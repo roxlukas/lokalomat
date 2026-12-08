@@ -16,14 +16,14 @@ export interface ReportInput {
 }
 
 export function reportSubject(edition: 'free' | 'pro', version: string): string {
-  return `[Lokalomat ${edition === 'pro' ? 'Pro ' : ''}${version}] Problem report`;
+  return `[Lubito ${edition === 'pro' ? 'Pro ' : ''}${version}] Problem report`;
 }
 
 export function reportBody(i: ReportInput): string {
   const lines = [i.description.trim(), ''];
   if (i.reply?.trim()) lines.push(`Reply to: ${i.reply.trim()}`);
   if (i.attachSystem) {
-    lines.push('--', `Lokalomat ${i.edition === 'pro' ? 'Pro ' : ''}${i.version}`);
+    lines.push('--', `Lubito ${i.edition === 'pro' ? 'Pro ' : ''}${i.version}`);
     if (i.system) lines.push(i.system);
   }
   return lines.join('\n');
@@ -55,11 +55,11 @@ export interface AnswerReport {
 }
 
 export function answerReportSubject(version?: string): string {
-  return `[Lokalomat${version ? ` ${version}` : ''}] AI answer report`;
+  return `[Lubito${version ? ` ${version}` : ''}] AI answer report`;
 }
 
 export function answerReportBody(r: AnswerReport, reasonLine: string): string {
-  const meta = [`Where: ${r.where}`, r.model ? `Model: ${r.model}` : '', r.version ? `Lokalomat ${r.version}` : ''].filter(Boolean);
+  const meta = [`Where: ${r.where}`, r.model ? `Model: ${r.model}` : '', r.version ? `Lubito ${r.version}` : ''].filter(Boolean);
   return [reasonLine, '', '', '--', ...meta, '--', r.answer.trim()].join('\n');
 }
 

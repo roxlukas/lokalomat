@@ -1,13 +1,13 @@
 {
   "app": {
-    "name": "Lokalomat AI Studio",
+    "name": "Lubito AI Studio",
     "skipToContent": "Przejdź do treści",
     "crash": {
       "title": "Coś poszło nie tak w tym widoku.",
       "body": "Twoje dane są bezpieczne. Spróbuj jeszcze raz.",
       "retry": "Spróbuj ponownie"
     },
-    "shortName": "Lokalomat"
+    "shortName": "Lubito"
   },
   "common": {
     "close": "Zamknij",
@@ -588,7 +588,7 @@
     "consent_required": "Zaznacz oświadczenie o zgodzie.",
     "no_name": "Nadaj głosowi nazwę.",
     "sample_too_short": "Próbka jest za krótka. Zostaw co najmniej 3 sekundy.",
-    "invalid_voice": "To nie jest plik z głosem z Lokalomatu.",
+    "invalid_voice": "To nie jest plik z głosem z Lubito.",
     "audio_unsupported": "Nie umiem odczytać tego pliku audio.",
     "no_cloning_model": "Najpierw pobierz model z klonowaniem głosu w widoku Modele.",
     "voice_unsupported": "Ten model nie umie mówić cudzym głosem.",
@@ -611,7 +611,7 @@
     "key_not_stored": "Tego klucza nie ma w magazynie systemu. Utwórz nowy klucz.",
     "claude_missing": "Nie znaleziono Claude Code na tym komputerze.",
     "bridge_missing": "Mostu nie ma w tej wersji. Użyj połączenia HTTP.",
-    "claude_failed": "Claude Code nie dodał Lokalomat. Skopiuj polecenie i wklej je w terminalu.",
+    "claude_failed": "Claude Code nie dodał Lubito. Skopiuj polecenie i wklej je w terminalu.",
     "preset_name": "Nazwa presetu jest pusta albo już zajęta."
   },
   "downloads": {
@@ -657,7 +657,7 @@
       "start": "Start"
     },
     "welcome": {
-      "title": "Witaj w Lokalomat AI Studio",
+      "title": "Witaj w Lubito AI Studio",
       "body": "Sztuczna inteligencja na Twoim komputerze. Twoje dane zostają u Ciebie.",
       "language": "Wybierz język"
     },
@@ -930,7 +930,7 @@
     "addressTip": "Adres w sieci lokalnej. Połączenie jest szyfrowane i działa tylko ze sparowanym telefonem.",
     "pair": "Połącz telefon",
     "qrLabel": "Kod QR do sparowania telefonu",
-    "scan": "Zeskanuj ten kod w aplikacji Lokalomat na telefonie.",
+    "scan": "Zeskanuj ten kod w aplikacji Lubito na telefonie.",
     "expires": "Kod wygaśnie za {time}.",
     "copyLink": "Kopiuj link",
     "copyLinkTip": "Link z kodu QR – do wklejenia w aplikacji na telefonie, gdy nie da się zeskanować kodu.",
@@ -1048,7 +1048,7 @@
       "image_file": "Nie udało się zapisać obrazu.",
       "image_missing": "Obraz został usunięty.",
       "unreachable": "Nie widzę komputera. Sprawdź, czy jesteście w tej samej sieci.",
-      "local_network": "Zezwól Lokalomatowi na dostęp do urządzeń w sieci lokalnej w ustawieniach telefonu.",
+      "local_network": "Zezwól aplikacji Lubito na dostęp do urządzeń w sieci lokalnej w ustawieniach telefonu.",
       "tls": "To nie jest Twój komputer albo zmienił się jego certyfikat. Połącz ponownie.",
       "timeout": "Komputer nie odpowiedział na czas.",
       "connection": "Połączenie zostało przerwane.",
@@ -1057,13 +1057,13 @@
       "pairing_expired": "Kod wygasł. Pokaż nowy kod na komputerze.",
       "pairing_busy": "Komputer paruje już inny telefon.",
       "bad_token": "Ten kod jest nieaktualny. Pokaż nowy kod na komputerze.",
-      "bad_link": "To nie jest kod Lokalomatu.",
+      "bad_link": "To nie jest kod Lubito.",
       "not_paired": "Najpierw połącz telefon z komputerem.",
       "no_model": "Na komputerze brakuje modelu czatu.",
       "no_media_model": "Na komputerze brakuje modelu dla tego trybu.",
       "no_cloning_model": "Na komputerze brakuje modelu z klonowaniem głosu.",
       "audio_unsupported": "Komputer nie umie odczytać tego nagrania.",
-      "not_in_app": "Działa tylko w aplikacji Lokalomat.",
+      "not_in_app": "Działa tylko w aplikacji Lubito.",
       "expert_only": "Decyzje działają, gdy komputer jest w trybie Expert.",
       "empty": "Najpierw coś wpisz.",
       "text_too_long": "Tekst jest za długi.",
@@ -1135,7 +1135,7 @@
       "phoneTitle": "Uruchom na telefonie",
       "phoneBody": "Czat działa bez komputera i bez internetu.",
       "pairTitle": "Sparuj z komputerem",
-      "pairBody": "Użyj modeli z Lokalomat na komputerze."
+      "pairBody": "Użyj modeli z Lubito na komputerze."
     },
     "settings": {
       "title": "Ustawienia",
@@ -1144,11 +1144,11 @@
       "addComputer": "Dodaj komputer",
       "models": "Modele na telefonie",
       "manageModels": "Zarządzaj modelami",
-      "proText": "Zrób jeszcze więcej po podłączeniu do komputera z Lokalomat Pro.",
+      "proText": "Zrób jeszcze więcej po podłączeniu do komputera z Lubito Pro.",
       "proAction": "Poznaj Pro",
       "about": "O programie",
-      "appName": "Lokalomat na Androida",
-      "aboutApp": "Lokalomat na Androida rozmawia z modelami AI na telefonie i na Twoim komputerze.",
+      "appName": "Lubito na Androida",
+      "aboutApp": "Lubito na Androida rozmawia z modelami AI na telefonie i na Twoim komputerze.",
       "version": "Wersja {version}",
       "company": "AI Transformation Łukasz Poźniak",
       "site": "aitransformation.pl",
@@ -1412,7 +1412,7 @@
   },
   "pro": {
     "banner": {
-      "text": "Lokalomat Pro dodaje obrazy, muzykę, mowę i automatyzacje.",
+      "text": "Lubito Pro dodaje obrazy, muzykę, mowę i automatyzacje.",
       "action": "Poznaj wersję Pro",
       "close": "Zamknij"
     }

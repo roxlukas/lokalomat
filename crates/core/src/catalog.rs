@@ -201,6 +201,34 @@ pub struct Model {
     /// in order of preference. Empty when the model was not tested.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub benchmark: Vec<String>,
+    /// Oldest version of [`Self::engine`] that can run the model (e.g. "v1.1.1"
+    /// for Qwen4's new architecture). An older installed engine is updated by
+    /// itself before the model loads (ADR 0059).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_engine_version: Option<String>,
+}
+
+/// Orders engine versions like "v1.1.1" or "1.2"; parts that are not numbers
+/// count as 0, so an unknown version is never newer than a real one.
+pub fn engine_version_at_least(version: &str, min: &str) -> bool {
+    fn parts(v: &str) -> Vec<u64> {
+        v.trim()
+            .trim_start_matches(['v', 'V'])
+            .split('.')
+            .map(|p| p.parse().unwrap_or(0))
+            .collect()
+    }
+    let (a, b) = (parts(version), parts(min));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (
+            a.get(i).copied().unwrap_or(0),
+            b.get(i).copied().unwrap_or(0),
+        );
+        if x != y {
+            return x > y;
+        }
+    }
+    true
 }
 
 impl Model {
@@ -479,6 +507,21 @@ mod tests {
         let names: Vec<_> = v.files.iter().map(ModelFile::local_path).collect();
         assert!(names.contains(&"Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"));
         assert!(names.contains(&"Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"));
+    }
+
+    /// ADR 0059: Qwen4 needs llama.cpp b12977 (v1.1.1); older builds fail
+    /// with "unknown pre-tokenizer type: 'qwen4'".
+    #[test]
+    fn engine_versions_compare_by_number() {
+        assert!(engine_version_at_least("v1.1.1", "v1.1.1"));
+        assert!(engine_version_at_least("v1.10.0", "v1.9.9"));
+        assert!(engine_version_at_least("1.2", "v1.1.1"));
+        assert!(!engine_version_at_least("v0.9.0", "v1.1.1"));
+        assert!(!engine_version_at_least("v1.1", "v1.1.1"));
+        assert!(!engine_version_at_least("b12110", "v1.1.1"));
+        let c = Catalog::embedded().unwrap();
+        let q = c.model("qwen4-35b-a3b").unwrap();
+        assert_eq!(q.min_engine_version.as_deref(), Some("v1.1.1"));
     }
 
     #[test]

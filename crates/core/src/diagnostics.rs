@@ -15,7 +15,7 @@ use crate::redact::redact;
 /// Per-file cap; for bigger logs only the newest part is included.
 const MAX_LOG_BYTES: u64 = 20 * 1024 * 1024;
 
-const README: &str = "Lokalomat AI Studio – paczka diagnostyczna / diagnostics bundle\n\
+const README: &str = "Lubito AI Studio – paczka diagnostyczna / diagnostics bundle\n\
 \n\
 PL: Paczka zawiera logi aplikacji, opis sprzętu i ustawienia. Tokeny, hasła i klucze\n\
 API zostały zamaskowane (***). Treść poleceń trafia do logów tylko, jeśli włączono to\n\
