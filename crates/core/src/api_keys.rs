@@ -152,6 +152,23 @@ impl<'a> ApiKeys<'a> {
             .optional()?)
     }
 
+    /// Gives key `id` a new name; the secret stays the same. `false` when
+    /// there is no such key.
+    pub fn rename(&self, id: &str, name: &str) -> Result<bool, ApiKeyError> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+            return Err(ApiKeyError::BadName);
+        }
+        let n = self.db.conn().execute(
+            "UPDATE api_keys SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )?;
+        if n > 0 {
+            tracing::info!(key_id = %id, "server access key renamed");
+        }
+        Ok(n > 0)
+    }
+
     pub fn revoke(&self, id: &str) -> Result<bool, ApiKeyError> {
         let n = self
             .db
@@ -217,6 +234,17 @@ mod tests {
         assert_eq!(listed[0].requests, 1);
         assert!(listed[0].last_used_at.is_some());
         assert_eq!(keys.for_agent("goose").unwrap().unwrap().id, key.id);
+        assert!(keys.rename(&key.id, "  Hermes ").unwrap());
+        assert_eq!(keys.verify(&token).unwrap().unwrap().name, "Hermes");
+        assert!(matches!(
+            keys.rename(&key.id, " "),
+            Err(ApiKeyError::BadName)
+        ));
+        assert!(matches!(
+            keys.rename(&key.id, &"x".repeat(MAX_NAME_CHARS + 1)),
+            Err(ApiKeyError::BadName)
+        ));
+        assert!(!keys.rename("nope", "Other").unwrap());
         assert!(keys.revoke(&key.id).unwrap());
         assert!(keys.verify(&token).unwrap().is_none());
         assert!(matches!(keys.create("  ", None), Err(ApiKeyError::BadName)));

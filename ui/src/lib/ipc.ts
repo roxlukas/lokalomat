@@ -1144,6 +1144,7 @@ export const ipc = {
     call<ServerStatus>('set_server', { enabled, lan: lan ?? null, port: port ?? null }),
   createApiKey: (name: string) => call<{ key: ApiKey; secret: string }>('create_api_key', { name }),
   apiKeySecret: (id: string) => call<string>('api_key_secret', { id }),
+  renameApiKey: (id: string, name: string) => call<ServerStatus>('rename_api_key', { id, name }),
   revokeApiKey: (id: string) => call<ServerStatus>('revoke_api_key', { id }),
   serverLog: () => call<ServerLogEntry[]>('server_log'),
   serverBoard: () => call<BoardModel[]>('server_board'),

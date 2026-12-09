@@ -8,14 +8,12 @@
   import { getLocale, t } from '../i18n/index.svelte';
   import { chat } from '../chat.svelte';
   import { describeError } from '../feedback';
-  import { router } from '../router.svelte';
-  import { workshop } from '../workshop.svelte';
+  import { openMode } from '../workshop.svelte';
   import { rail } from '../rail.svelte';
 
   /** The list sits in the main sidebar on every view: a chat opens in the Workshop. */
   function toChat() {
-    workshop.mode = 'chat';
-    if (router.current !== 'workshop') router.go('workshop');
+    openMode('chat');
     // On a narrow window the list covers the chat: get it out of the way.
     if (window.matchMedia('(max-width: 640px)').matches && rail.expanded) rail.toggle();
   }

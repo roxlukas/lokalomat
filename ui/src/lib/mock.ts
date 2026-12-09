@@ -345,6 +345,12 @@ export async function mockCall(command: string, args?: Record<string, unknown>):
     }
     case 'api_key_secret':
       return `lk-${String(args?.id)}.${'0'.repeat(48)}`;
+    case 'rename_api_key': {
+      const name = String(args?.name ?? '').trim();
+      if (!name) throw { code: 'no_name', message: 'key name' };
+      mockServer.keys = mockServer.keys.map((k) => (k.id === args?.id ? { ...k, name } : k));
+      return mockServer;
+    }
     case 'revoke_api_key':
       mockServer.keys = mockServer.keys.filter((k) => k.id !== args?.id);
       return mockServer;

@@ -15,13 +15,22 @@
   },
   "nav": {
     "label": "Main navigation",
+    "search": "Search",
     "workshop": "Workshop",
     "models": "Models",
     "engines": "Engines",
     "server": "Server",
     "settings": "Settings",
     "expand": "Expand sidebar",
-    "collapse": "Collapse sidebar"
+    "collapse": "Collapse sidebar",
+    "more": "Show the whole menu",
+    "less": "Show less"
+  },
+  "search": {
+    "placeholder": "What are you looking for?",
+    "hint": "Type at least two letters.",
+    "none": "Nothing found.",
+    "chats": "Chats"
   },
   "header": {
     "palette": "Search or type a command…",
@@ -156,6 +165,10 @@
   },
   "views": {
     "milestone": "Planned for milestone {milestone}",
+    "search": {
+      "title": "Search",
+      "body": "Find a chat and your other things."
+    },
     "workshop": {
       "title": "Workshop",
       "body": "Chat and decision models in one place."
@@ -186,7 +199,6 @@
       "image": "Image",
       "stt": "Transcription",
       "tts": "Voice",
-      "pipeline": "Automation",
       "music": "Music",
       "decision": "Decisions"
     },
@@ -196,10 +208,13 @@
     "examplesTitle": "For example",
     "examples": {
       "chat": "Summarise this text in three bullet points",
-      "image": "Watercolour: a lighthouse at dawn",
+      "image": "Photo: a bookshop at dusk",
       "stt": "Turn a meeting recording into SRT subtitles",
       "tts": "Hello! This is how reading text aloud sounds on your computer.",
       "music": "Upbeat pop about summer by the sea, guitar and drums"
+    },
+    "examplePrompts": {
+      "image": "A cozy small bookshop at dusk on a quiet European cobblestone street, seen from across the street. Warm golden light glows from the large front window, shelves full of colorful books visible inside, a sleeping ginger cat on the windowsill. Above the door hangs a painted wooden sign that reads \"Księgarnia\". Soft blue evening sky, light drizzle, reflections on wet cobblestones. Photorealistic, 35mm photography, shallow depth of field, calm and inviting mood. No other text, no logos, no watermarks."
     },
     "unavailableMode": "This mode is coming soon.",
     "engineUnavailable": "This mode does not work on this computer yet.",
@@ -1359,6 +1374,9 @@
     "keyMeta": "Created {created} · last used {used} · requests: {count}",
     "never": "never",
     "copyKeyTip": "The key is kept in the system vault.",
+    "rename": "Rename",
+    "renameSave": "Save",
+    "renameCancel": "Cancel",
     "revoke": "Delete key",
     "confirmRevoke": "Delete – the program loses access",
     "howTo": "How to connect a program",

@@ -4,7 +4,8 @@
   import { resolvedTheme, settings } from '../settings.svelte';
   import { logToApp } from '../errors';
   import { errorMessage } from '../ipc';
-  import { visibleViews } from '../views';
+  import { menuEntries, visibleViews } from '../views';
+  import { openMode } from '../workshop.svelte';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
@@ -19,11 +20,15 @@
   let selected = $state(0);
 
   const commands = $derived<Command[]>([
-    ...visibleViews(settings.value.expert).map((v) => ({
-      id: `go:${v.id}`,
-      label: t('palette.goto', { view: t(v.labelKey) }),
-      run: () => router.go(v.id),
-    })),
+    // The menu's places (ADR 0064): the Workshop's modes stand for the Workshop.
+    ...menuEntries(settings.value.expert).map((e) =>
+      e.kind === 'view'
+        ? { id: `go:${e.view.id}`, label: t('palette.goto', { view: t(e.view.labelKey) }), run: () => router.go(e.view.id) }
+        : { id: `mode:${e.mode.id}`, label: t('palette.goto', { view: t(`workshop.modes.${e.mode.id}`) }), run: () => openMode(e.mode.id) },
+    ),
+    ...visibleViews(settings.value.expert)
+      .filter((v) => v.bottom && !v.hidden)
+      .map((v) => ({ id: `go:${v.id}`, label: t('palette.goto', { view: t(v.labelKey) }), run: () => router.go(v.id) })),
     {
       id: 'theme',
       label: t('palette.toggleTheme'),

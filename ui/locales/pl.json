@@ -15,13 +15,22 @@
   },
   "nav": {
     "label": "Nawigacja główna",
+    "search": "Szukaj",
     "workshop": "Warsztat",
     "models": "Modele",
     "engines": "Silniki",
     "server": "Serwer",
     "settings": "Ustawienia",
     "expand": "Rozwiń pasek",
-    "collapse": "Zwiń pasek"
+    "collapse": "Zwiń pasek",
+    "more": "Pokaż całe menu",
+    "less": "Pokaż mniej"
+  },
+  "search": {
+    "placeholder": "Czego szukasz?",
+    "hint": "Wpisz co najmniej dwie litery.",
+    "none": "Nic nie znaleziono.",
+    "chats": "Rozmowy"
   },
   "header": {
     "palette": "Szukaj lub wpisz polecenie…",
@@ -156,6 +165,10 @@
   },
   "views": {
     "milestone": "Planowane w etapie {milestone}",
+    "search": {
+      "title": "Szukaj",
+      "body": "Znajdź rozmowę i inne swoje rzeczy."
+    },
     "workshop": {
       "title": "Warsztat",
       "body": "Czat i modele decyzyjne w jednym miejscu."
@@ -186,7 +199,6 @@
       "image": "Obraz",
       "stt": "Transkrypcja",
       "tts": "Głos",
-      "pipeline": "Automatyzacja",
       "music": "Muzyka",
       "decision": "Decyzje"
     },
@@ -196,10 +208,13 @@
     "examplesTitle": "Na przykład",
     "examples": {
       "chat": "Streść ten tekst w trzech punktach",
-      "image": "Akwarela: latarnia morska o świcie",
+      "image": "Zdjęcie: księgarnia o zmierzchu",
       "stt": "Zamień nagranie ze spotkania na napisy SRT",
       "tts": "Dzień dobry! Tak brzmi czytanie tekstu na Twoim komputerze.",
       "music": "Radosny pop o lecie nad morzem, gitara i perkusja"
+    },
+    "examplePrompts": {
+      "image": "A cozy small bookshop at dusk on a quiet European cobblestone street, seen from across the street. Warm golden light glows from the large front window, shelves full of colorful books visible inside, a sleeping ginger cat on the windowsill. Above the door hangs a painted wooden sign that reads \"Księgarnia\". Soft blue evening sky, light drizzle, reflections on wet cobblestones. Photorealistic, 35mm photography, shallow depth of field, calm and inviting mood. No other text, no logos, no watermarks."
     },
     "unavailableMode": "Ten tryb pojawi się wkrótce.",
     "engineUnavailable": "Ten tryb nie działa jeszcze na tym komputerze.",
@@ -1359,6 +1374,9 @@
     "keyMeta": "Utworzony {created} · ostatnio {used} · zapytań: {count}",
     "never": "nigdy",
     "copyKeyTip": "Klucz jest zapisany w sejfie systemu.",
+    "rename": "Zmień nazwę",
+    "renameSave": "Zapisz",
+    "renameCancel": "Anuluj",
     "revoke": "Usuń klucz",
     "confirmRevoke": "Usuń – program straci dostęp",
     "howTo": "Jak połączyć program",

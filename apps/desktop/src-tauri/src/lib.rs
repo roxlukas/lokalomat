@@ -184,6 +184,7 @@ fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         server::set_server,
         server::create_api_key,
         server::api_key_secret,
+        server::rename_api_key,
         server::revoke_api_key,
         server::server_log,
         server::server_board,

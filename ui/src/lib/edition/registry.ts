@@ -21,6 +21,10 @@ export interface ViewDef {
   load: Loader;
   /** The view's own list in the expanded sidebar, in place of the chats (ADR 0062). */
   rail?: Loader;
+  /** No entry in the menu; reached from another view (Pro: the voice library from the voice mode, ADR 0064). */
+  hidden?: boolean;
+  /** The Workshop mode whose menu entry stays lit while this view is open (Pro: `tts` for the voices). */
+  menuMode?: string;
 }
 
 /** A mode of the Workshop (chat, image, speech…); its panel is loaded when it opens. */
@@ -35,6 +39,26 @@ export interface WorkshopModeDef {
   /** Has an example on the empty Workshop screen (`workshop.examples.<id>`). */
   example?: boolean;
   load: Loader;
+}
+
+/** One result of the Search view (ADR 0064). */
+export interface SearchHit {
+  key: string;
+  title: string;
+  /** A short second line: the date, the kind of result. */
+  detail?: string;
+  open(): void;
+}
+
+/** A place the Search view looks in: the chats (both editions), the Library (Pro). */
+export interface SearchSource {
+  id: string;
+  /** Translation key of the heading over its results. */
+  labelKey: string;
+  icon: AnyComponent;
+  /** Position on the results page, small first. */
+  order: number;
+  search(query: string): Promise<SearchHit[]>;
 }
 
 /** A section of the Inspector for one Workshop mode (ADR 0036): the model's parameters. */
@@ -63,6 +87,7 @@ const slots: Record<SlotName, Loader[]> = { overlay: [], 'tool-call': [], 'chat-
 const workshopModes: WorkshopModeDef[] = [];
 const serverTabs: ServerTab[] = [];
 const inspectorSections: InspectorSectionDef[] = [];
+const searchSources: SearchSource[] = [];
 const startups: (() => Promise<void> | void)[] = [];
 const blockers: (() => boolean)[] = [];
 const mocks: MockHandler[] = [];
@@ -101,6 +126,17 @@ export function registerInspectorSection(def: InspectorSectionDef): void {
 
 export function inspectorSection(mode: string): InspectorSectionDef | undefined {
   return inspectorSections.find((s) => s.mode === mode);
+}
+
+export function registerSearchSource(source: SearchSource): void {
+  const i = searchSources.findIndex((s) => s.id === source.id);
+  if (i >= 0) searchSources.splice(i, 1);
+  searchSources.push(source);
+  searchSources.sort((a, b) => a.order - b.order);
+}
+
+export function registeredSearchSources(): readonly SearchSource[] {
+  return searchSources;
 }
 
 export function registerServerTab(tab: ServerTab): void {
@@ -162,5 +198,6 @@ export function resetRegistry(): void {
   serverTabs.length = 0;
   workshopModes.length = 0;
   inspectorSections.length = 0;
+  searchSources.length = 0;
   for (const name of Object.keys(slots) as SlotName[]) slots[name].length = 0;
 }

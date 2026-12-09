@@ -4,6 +4,7 @@
 // pieces into the frame through `workshop.attach`.
 import type { Component, Snippet } from 'svelte';
 import { engines } from './chat.svelte';
+import { router } from './router.svelte';
 import { readLocal } from './storage';
 
 export const MODE_KEY = 'lokalsi.workshop-mode';
@@ -75,6 +76,12 @@ class Workshop {
 }
 
 export const workshop = new Workshop();
+
+/** Open one mode of the Workshop (a menu entry, a chat in the list; ADR 0064). */
+export function openMode(id: string): void {
+  workshop.mode = id;
+  if (router.current !== 'workshop') router.go('workshop');
+}
 
 /** The "model is installed" state of the engine a mode needs. */
 export function engineStatus(engineId: string | undefined): {

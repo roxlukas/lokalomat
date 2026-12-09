@@ -4,6 +4,9 @@
   import KeyRound from '@lucide/svelte/icons/key-round';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Plus from '@lucide/svelte/icons/plus';
+  import Pencil from '@lucide/svelte/icons/pencil';
+  import Check from '@lucide/svelte/icons/check';
+  import X from '@lucide/svelte/icons/x';
   import { getLocale, t } from '../lib/i18n/index.svelte';
   import { inTauri, ipc, type BoardModel, type ServerLogEntry, type ServerStatus } from '../lib/ipc';
   import { describeError } from '../lib/feedback';
@@ -27,6 +30,8 @@
   let fresh = $state<{ id: string; secret: string } | null>(null);
   let copied = $state<string | null>(null);
   let confirmRevoke = $state<string | null>(null);
+  /** The key being renamed and its new name. */
+  let renaming = $state<{ id: string; name: string } | null>(null);
   let snippet = $state<Snippet>('curl');
   let port = $state(47822);
   // The free edition has the server only; Pro adds tabs (agents, MCP; ADR 0035).
@@ -137,6 +142,28 @@
       keyName = '';
       return ipc.getServer();
     });
+  }
+
+  function startRename(id: string, name: string) {
+    confirmRevoke = null;
+    renaming = { id, name };
+  }
+
+  async function saveRename() {
+    if (!renaming) return;
+    const { id, name } = renaming;
+    if (!name.trim()) return;
+    await act(async () => {
+      const s = await ipc.renameApiKey(id, name.trim());
+      renaming = null;
+      return s;
+    });
+  }
+
+  /** Puts the cursor in the name field when renaming starts. */
+  function focusOnMount(el: HTMLInputElement) {
+    el.focus();
+    el.select();
   }
 
   async function copy(text: string, what: string) {
@@ -313,10 +340,27 @@
         {#each server.keys as k (k.id)}
           <li>
             <KeyRound size={16} aria-hidden="true" />
-            <div class="key-text">
-              <strong>{k.name}</strong>
-              <span class="muted small">{t('server.keyMeta', { created: when(k.created_at), used: when(k.last_used_at), count: k.requests })}</span>
-            </div>
+            {#if renaming?.id === k.id}
+              <form class="key-text rename" onsubmit={(e) => (e.preventDefault(), void saveRename())}>
+                <label class="sr-only" for={`key-rename-${k.id}`}>{t('server.keyName')}</label>
+                <input id={`key-rename-${k.id}`} type="text" maxlength="60" bind:value={renaming.name} use:focusOnMount
+                  onkeydown={(e) => e.key === 'Escape' && (renaming = null)} />
+                <button type="submit" class="btn small btn-primary" disabled={busy || !renaming.name.trim()} aria-label={t('server.renameSave')} title={t('server.renameSave')}>
+                  <Check size={14} aria-hidden="true" />
+                </button>
+                <button type="button" class="btn small" aria-label={t('server.renameCancel')} title={t('server.renameCancel')} onclick={() => (renaming = null)}>
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </form>
+            {:else}
+              <div class="key-text">
+                <strong>{k.name}</strong>
+                <span class="muted small">{t('server.keyMeta', { created: when(k.created_at), used: when(k.last_used_at), count: k.requests })}</span>
+              </div>
+              <button type="button" class="btn small" aria-label={t('server.rename')} title={t('server.rename')} onclick={() => startRename(k.id, k.name)}>
+                <Pencil size={14} aria-hidden="true" />
+              </button>
+            {/if}
             <button type="button" class="btn small" onclick={() => copyKey(k.id)} title={t('server.copyKeyTip')}>
               <Copy size={14} aria-hidden="true" />{copied === `key:${k.id}` ? t('jobs.copied') : t('server.copy')}
             </button>
@@ -517,6 +561,17 @@
     display: grid;
     flex: 1;
     min-width: 200px;
+  }
+
+  .key-text.rename {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .key-text.rename input {
+    flex: 1;
+    min-width: 0;
   }
 
   .chip-group {
