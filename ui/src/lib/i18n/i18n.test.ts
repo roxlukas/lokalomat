@@ -16,10 +16,11 @@ describe('locales', () => {
     }
   });
 
-  // PRD §15: explanations are short, plain sentences.
+  // PRD §15: explanations are short, plain sentences. Example prompts are not
+  // explanations: they go to the model, and a good image prompt is long.
   it('texts stay short', () => {
     for (const dict of [pl, en]) {
-      for (const key of flattenKeys(dict)) {
+      for (const key of flattenKeys(dict).filter((k) => !k.startsWith('workshop.examplePrompts.'))) {
         expect(lookup(dict, key)!.length, key).toBeLessThanOrEqual(90);
       }
     }

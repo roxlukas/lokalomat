@@ -297,8 +297,13 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
     let budget_mb = crate::models::budget_of(state).map(|b| b.main_mb);
     // Automatic windows grow only as far as free GPU memory allows; tight
     // cards get the compact KV cache (ADR 0021).
-    let plan = lokalsi_engines::service::ctx_plan(budget_mb, variant.memory_estimate_mb);
     let path = PathBuf::from(&local.local_path);
+    let plan = lokalsi_engines::service::ctx_plan_measured(
+        budget_mb,
+        variant.memory_estimate_mb,
+        lokalsi_engines::service::MAX_TOOLS_CTX,
+        lokalsi_engines::service::measured_kv_per_1k_mb(&path),
+    );
     let ctx_size = lokalsi_engines::service::chosen_ctx(ctx_size, &path);
     // A model that can see loads its projector when it is downloaded (ADR 0054).
     let projector = model

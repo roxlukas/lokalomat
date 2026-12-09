@@ -181,6 +181,26 @@ pub fn api_key_secret(id: String) -> Res<String> {
         .ok_or_else(|| CmdError::new("not_found", "key"))
 }
 
+/// "Zmień nazwę": a new name for a key; the key itself keeps working.
+#[tauri::command]
+pub async fn rename_api_key(
+    id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Res<ServerStatus> {
+    tracing::info!(command = "rename_api_key", key = %id);
+    let found = ApiKeys::new(&state.db)
+        .rename(&id, &name)
+        .map_err(|e| match e {
+            lokalsi_core::api_keys::ApiKeyError::BadName => CmdError::new("no_name", "key name"),
+            other => err(other),
+        })?;
+    if !found {
+        return Err(CmdError::new("not_found", "key"));
+    }
+    Ok(status(&state).await)
+}
+
 /// "Usuń": the key stops working at once.
 #[tauri::command]
 pub async fn revoke_api_key(id: String, state: State<'_, AppState>) -> Res<ServerStatus> {

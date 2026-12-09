@@ -133,25 +133,76 @@ pub fn ctx_plan(budget_mb: Option<u64>, model_mb: u64) -> CtxPlan {
 /// [`ctx_plan`] with a different largest window (the server's
 /// [`MAX_SERVER_CTX`]).
 pub fn ctx_plan_up_to(budget_mb: Option<u64>, model_mb: u64, max: u32) -> CtxPlan {
+    ctx_plan_measured(budget_mb, model_mb, max, None)
+}
+
+/// [`ctx_plan_up_to`] with the f16 KV cache per 1 000 tokens read from the
+/// model file ([`measured_kv_per_1k_mb`], ADR 0063). Without it the cache is
+/// guessed from the model size, which is far too much for hybrid models such
+/// as Qwen 3.5/4 (only every 4th layer keeps a cache): a 35B model then got
+/// a 16k window on a 24 GB card where 64k fits.
+pub fn ctx_plan_measured(
+    budget_mb: Option<u64>,
+    model_mb: u64,
+    max: u32,
+    measured_kv_per_1k: Option<u64>,
+) -> CtxPlan {
     let Some(budget) = budget_mb else {
         return CtxPlan {
             ctx_limit: DEFAULT_CTX,
             kv_compact: false,
         };
     };
-    let kv_per_1k = kv_per_1k_mb(model_mb);
-    let full = window(budget, model_mb, kv_per_1k, max);
+    let guess = kv_per_1k_mb(model_mb);
+    // The catalog's estimate holds the weights and an 8k cache of the guessed size.
+    let weights = model_mb.saturating_sub(guess * ESTIMATE_CTX_TOKENS / 1024);
+    let (base, kv_per_1k, compact_min) = match measured_kv_per_1k {
+        Some(kv) => (weights, kv.max(1), 1),
+        None => (model_mb, guess, 8),
+    };
+    let full = window(budget, base, kv_per_1k, max);
     if full >= max {
         return CtxPlan {
             ctx_limit: full,
             kv_compact: false,
         };
     }
-    let weights = model_mb.saturating_sub(kv_per_1k * ESTIMATE_CTX_TOKENS / 1024);
     CtxPlan {
-        ctx_limit: window(budget, weights, (kv_per_1k / 2).max(8), max).max(full),
+        ctx_limit: window(budget, weights, (kv_per_1k / 2).max(compact_min), max).max(full),
         kv_compact: true,
     }
+}
+
+/// Safety margin on a measured KV cache, for llama.cpp's buffers that grow
+/// with the window.
+const KV_MARGIN_PERCENT: u64 = 20;
+
+/// f16 KV cache per 1 000 tokens of the model in `path`, in MB with
+/// [`KV_MARGIN_PERCENT`], read from its GGUF metadata; `None` when the file
+/// does not say (the guess from the model size is used then). Cached per file.
+pub fn measured_kv_per_1k_mb(path: &Path) -> Option<u64> {
+    static CACHE: Mutex<Option<HashMap<PathBuf, Option<u64>>>> = Mutex::new(None);
+    if let Some(hit) = CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref().and_then(|m| m.get(path).copied()))
+    {
+        return hit;
+    }
+    let bytes = lokalsi_core::gguf::kv_bytes_per_token(path)
+        .inspect_err(|e| tracing::warn!(error = %e, "cannot read the model's attention layout"))
+        .ok()
+        .flatten();
+    let mb = bytes.map(|b| {
+        let with_margin = b * 1024 * (100 + KV_MARGIN_PERCENT) / 100;
+        with_margin.div_ceil(1024 * 1024).max(1)
+    });
+    tracing::debug!(path = %path.display(), kv_per_1k_mb = ?mb, "KV cache size from the model file");
+    if let Ok(mut c) = CACHE.lock() {
+        c.get_or_insert_with(HashMap::new)
+            .insert(path.to_path_buf(), mb);
+    }
+    mb
 }
 
 /// Tokens of KV cache at `kv_per_1k` MB per 1 000 tokens that fit next to
@@ -2417,6 +2468,41 @@ mod tests {
         assert_eq!(
             ctx_plan_up_to(Some(7_680), 7_713, MAX_SERVER_CTX),
             ctx_plan(Some(7_680), 7_713)
+        );
+        // Qwen4 35B-A3B IQ4_XS (23 490 MB estimate) on a 24 GB card: the guess
+        // (≈470 MB per 1k) gave 16k compact; its 11 attention layers need
+        // ≈28 MB per 1k with the margin → the server's whole 64k in f16.
+        assert_eq!(
+            ctx_plan_up_to(Some(24_000), 23_490, MAX_SERVER_CTX),
+            CtxPlan {
+                ctx_limit: 16384,
+                kv_compact: true
+            }
+        );
+        assert_eq!(
+            ctx_plan_measured(Some(24_000), 23_490, MAX_SERVER_CTX, Some(28)),
+            CtxPlan {
+                ctx_limit: MAX_SERVER_CTX,
+                kv_compact: false
+            }
+        );
+        // A small dense model (Qwen3 1.7B) whose real cache is larger than
+        // the guess gets less: 16k instead of 64k on a 4 GB budget.
+        assert_eq!(
+            ctx_plan_up_to(Some(4_000), 1_700, MAX_SERVER_CTX).ctx_limit,
+            MAX_SERVER_CTX
+        );
+        assert_eq!(
+            ctx_plan_measured(Some(4_000), 1_700, MAX_SERVER_CTX, Some(135)),
+            CtxPlan {
+                ctx_limit: 16384,
+                kv_compact: true
+            }
+        );
+        // Without a budget the default stays.
+        assert_eq!(
+            ctx_plan_measured(None, 23_490, MAX_SERVER_CTX, Some(28)).ctx_limit,
+            DEFAULT_CTX
         );
 
         let mut req = LoadRequest {

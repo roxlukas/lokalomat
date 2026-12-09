@@ -23,8 +23,8 @@ use tokio_util::sync::CancellationToken;
 use crate::llama::{ChatMessage, ChatParams};
 use crate::queue::{DecisionRequest, JobQueue};
 use crate::service::{
-    EngineService, LoadRequest, MAX_SERVER_CTX, SlotView, Upstream, chosen_ctx, ctx_plan,
-    ctx_plan_up_to, error_codes,
+    EngineService, LoadRequest, MAX_SERVER_CTX, MAX_TOOLS_CTX, SlotView, Upstream, chosen_ctx,
+    ctx_plan_measured, error_codes, measured_kv_per_1k_mb,
 };
 
 /// A failure with a code the UI translates (`jobs.errors.*` / `errors.*`).
@@ -356,7 +356,12 @@ impl ModeRunner {
         let path = r
             .main_file()
             .ok_or_else(|| ModeError::new("no_model", "variant without a model file"))?;
-        let plan = ctx_plan(self.resolver.budget_mb(), r.variant.memory_estimate_mb);
+        let plan = ctx_plan_measured(
+            self.resolver.budget_mb(),
+            r.variant.memory_estimate_mb,
+            MAX_TOOLS_CTX,
+            measured_kv_per_1k_mb(&path),
+        );
         let ctx_size = chosen_ctx(self.resolver.context_size(), &path);
         Ok(LoadRequest {
             model_id: r.model.id.clone(),
@@ -379,10 +384,11 @@ impl ModeRunner {
     /// server's own setting fixes one (ADR 0042).
     pub fn server_load_request(&self, model: Option<&ModelRef>) -> Result<LoadRequest, ModeError> {
         let mut load = self.load_request(model)?;
-        let plan = ctx_plan_up_to(
+        let plan = ctx_plan_measured(
             self.resolver.budget_mb(),
             load.memory_estimate_mb,
             MAX_SERVER_CTX,
+            measured_kv_per_1k_mb(&load.path),
         );
         load.ctx_limit = plan.ctx_limit;
         load.kv_compact = plan.kv_compact;
@@ -483,7 +489,12 @@ impl ModeRunner {
         let path = r
             .main_file()
             .ok_or_else(|| ModeError::new("no_model", "variant without a model file"))?;
-        let plan = ctx_plan(self.resolver.budget_mb(), r.variant.memory_estimate_mb);
+        let plan = ctx_plan_measured(
+            self.resolver.budget_mb(),
+            r.variant.memory_estimate_mb,
+            MAX_TOOLS_CTX,
+            measured_kv_per_1k_mb(&path),
+        );
         let ctx = plan.ctx_limit.min(DECISION_CTX);
         Ok(LoadRequest {
             model_id: r.model.id.clone(),

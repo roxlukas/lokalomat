@@ -8,7 +8,8 @@
   import EmptyState from '../lib/components/EmptyState.svelte';
   import ViewHost from '../lib/components/ViewHost.svelte';
   import { registeredWorkshopModes } from '../lib/edition/registry';
-  import { t } from '../lib/i18n/index.svelte';
+  import { visibleModes as menuModes } from '../lib/views';
+  import { hasText, t } from '../lib/i18n/index.svelte';
   import { jobs } from '../lib/jobs.svelte';
   import { inTauri } from '../lib/ipc';
   import { isAudioPath } from '../lib/media';
@@ -26,7 +27,8 @@
   import { ipc } from '../lib/ipc';
 
   /**
-   * The Workshop frame (ADR 0035): mode tabs, output area and command bar. What
+   * The Workshop frame (ADR 0035): output area and command bar; the modes are
+   * entries of the main menu (ADR 0064). What
    * each mode shows and does comes from its panel (`views/workshop/*Panel.svelte`),
    * which the edition registered.
    */
@@ -34,6 +36,8 @@
 
   const modes = registeredWorkshopModes();
   let visibleModes = $derived(modes.filter((m) => settings.value.expert || !m.expert));
+  /** The modes in menu order: their Alt+N keys. */
+  let keyedModes = $derived(menuModes(settings.value.expert));
   let active = $derived(modes.find((m) => m.id === workshop.mode));
   let view = $derived(workshop.view);
   let chatMode = $derived(workshop.mode === 'chat');
@@ -98,10 +102,10 @@
     };
   });
 
-  // Alt+1…7 switches the mode (PRD §9.3 V2); numbers follow the visible modes.
+  // Alt+1…9 switches the mode (PRD §9.3 V2); numbers follow the modes in the menu.
   function onKeydown(event: KeyboardEvent) {
     if (!event.altKey || event.ctrlKey || event.metaKey) return;
-    const next = visibleModes[Number(event.key) - 1];
+    const next = keyedModes[Number(event.key) - 1];
     if (next) {
       event.preventDefault();
       workshop.mode = next.id;
@@ -146,6 +150,12 @@
     }
   });
 
+  /** The card shows a short label; a long prompt (the image's) goes into the field. */
+  function examplePrompt(id: string): string {
+    const full = `workshop.examplePrompts.${id}`;
+    return t(hasText(full) ? full : `workshop.examples.${id}`);
+  }
+
   const examples = $derived(modes.filter((m) => m.example && (settings.value.expert || !m.expert)));
 </script>
 
@@ -157,7 +167,7 @@
       {#if view?.hasOutput && view.output}
         {@render view.output()}
       {:else}
-        <EmptyState icon={Hammer} title={t('views.workshop.title')} body={t('views.workshop.body')}>
+        <EmptyState icon={Hammer} title={t(`workshop.modes.${workshop.mode}`)} body={t('views.workshop.body')}>
           <div class="examples">
             <p class="examples-title">{t('workshop.examplesTitle')}</p>
             <ul>
@@ -166,7 +176,7 @@
                   <button
                     type="button"
                     class="example"
-                    onclick={() => ((workshop.mode = example.id), (workshop.prompt = t(`workshop.examples.${example.id}`)))}
+                    onclick={() => ((workshop.mode = example.id), (workshop.prompt = examplePrompt(example.id)))}
                   >
                     <span class="example-mode">{t(`workshop.modes.${example.id}`)}</span>
                     {t(`workshop.examples.${example.id}`)}
@@ -191,23 +201,6 @@
         >
           <PanelLeft size={16} aria-hidden="true" />
         </button>{/if}
-        <div class="modes" role="radiogroup" aria-label={t('workshop.modes.label')}>
-          {#each visibleModes as m, i (m.id)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={workshop.mode === m.id}
-              class="mode"
-              class:active={workshop.mode === m.id}
-              aria-keyshortcuts={`Alt+${i + 1}`}
-              title={`Alt+${i + 1}`}
-              onclick={() => (workshop.mode = m.id)}
-            >
-              {#if m.icon}{@const ModeIcon = m.icon}<ModeIcon size={16} weight={workshop.mode === m.id ? 'fill' : 'regular'} aria-hidden="true" />{/if}
-              {t(`workshop.modes.${m.id}`)}
-            </button>
-          {/each}
-        </div>
         {#if view?.top}{@render view.top()}{/if}
       </div>
 

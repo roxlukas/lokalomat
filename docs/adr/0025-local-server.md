@@ -141,7 +141,7 @@ The server keeps passing bodies unchanged: there the client decides.
 
 - One new migration (`api_keys`), new settings (`server_enabled`, `server_port`,
   `server_lan`), and new Tauri commands: `get_server`, `set_server`, `create_api_key`,
-  `api_key_secret`, `revoke_api_key`, `server_log`.
+  `api_key_secret`, `rename_api_key` (ADR 0063), `revoke_api_key`, `server_log`.
 - `EngineService::generation` is an `Arc`, so a request can own its turn. Behaviour is
   otherwise unchanged.
 - The Server view replaces the M5c placeholder. It is still Expert-only.
