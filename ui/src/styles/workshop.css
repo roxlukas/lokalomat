@@ -287,6 +287,9 @@
 
 /* The input box (as on the phone, ADR 0051): the text on top, round buttons under it. */
 .workshop .command-bar .composer {
+  /* Holds the seasonal decoration (ADR 0065): its frost sits under the text. */
+  position: relative;
+  isolation: isolate;
   container-type: inline-size;
   display: grid;
   gap: var(--space-2);
@@ -374,7 +377,8 @@
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
-  background: transparent;
+  /* Solid, the box's own colour: the seasonal frost (ADR 0065) must not show through. */
+  background: var(--bg);
   color: var(--text);
 }
 
@@ -395,7 +399,10 @@
 }
 
 .workshop .command-bar .composer .round.send:disabled {
-  opacity: 0.4;
+  /* Faded with solid colours, not opacity, so nothing shows through. */
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 40%, var(--bg));
+  color: color-mix(in srgb, var(--accent-contrast) 40%, var(--bg));
 }
 
 .workshop .command-bar .composer .round.stop {

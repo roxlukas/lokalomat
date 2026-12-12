@@ -146,6 +146,20 @@
         {/each}
       </div>
     </fieldset>
+
+    <div class="field">
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={settings.value.seasonal_effects}
+          onchange={(e) => change({ seasonal_effects: e.currentTarget.checked })}
+        />
+        <span>
+          <strong>{t('settings.seasonal.title')}</strong>
+          <span class="muted">{t('settings.seasonal.hint')}</span>
+        </span>
+      </label>
+    </div>
   </section>
 
   <LibrarySettings {change} />

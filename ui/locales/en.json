@@ -300,6 +300,10 @@
       "enter": "Enter sends",
       "enterHint": "Shift+Enter adds a new line."
     },
+    "seasonal": {
+      "title": "Seasonal effects",
+      "hint": "Snow, leaves and other decorations on the edge of the message box."
+    },
     "saveFailed": "Could not save settings: {error}",
     "advanced": "Advanced",
     "logging": {
