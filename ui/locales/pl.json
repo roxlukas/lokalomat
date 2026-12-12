@@ -300,6 +300,10 @@
       "enter": "Enter wysyła",
       "enterHint": "Shift+Enter dodaje nową linię."
     },
+    "seasonal": {
+      "title": "Efekty sezonowe",
+      "hint": "Śnieg, liście i inne ozdoby na brzegu pola wiadomości."
+    },
     "saveFailed": "Nie udało się zapisać ustawień: {error}",
     "advanced": "Zaawansowane",
     "logging": {

@@ -25,6 +25,7 @@
   import { chat } from '../lib/chat.svelte';
   import { describeError } from '../lib/feedback';
   import { ipc } from '../lib/ipc';
+  import SeasonalEdge from '../lib/components/SeasonalEdge.svelte';
 
   /**
    * The Workshop frame (ADR 0035): output area and command bar; the modes are
@@ -213,6 +214,7 @@
         {@const SubmitIcon = view.submitIcon}
         <!-- One rounded box, like the phone's: the text on top, round buttons under it. -->
         <div class="composer">
+          {#if settings.value.seasonal_effects}<SeasonalEdge />{/if}
           <label class="sr-only" for="workshop-input">{t('workshop.inputLabel')}</label>
           <!-- A second field (the image's negative prompt) sits beside the prompt: 2/3 + 1/3, stacked when narrow. -->
           <div class="prompts" class:split={view.belowPrompt !== undefined}>

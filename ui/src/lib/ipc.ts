@@ -43,6 +43,8 @@ export interface AppSettings {
   update_check: boolean;
   /** Which key sends a chat prompt (ADR 0036). */
   send_key: SendKey;
+  /** Seasonal decoration on the edge of the message box (ADR 0065). */
+  seasonal_effects: boolean;
 }
 
 /** What the chat does when the conversation no longer fits the context window (ADR 0044). */
@@ -1007,6 +1009,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   server_context_size: null,
   update_check: true,
   send_key: 'ctrl_enter',
+  seasonal_effects: true,
 };
 
 export const inTauri: boolean = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;

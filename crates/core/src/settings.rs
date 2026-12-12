@@ -86,6 +86,8 @@ pub struct AppSettings {
     pub update_check: bool,
     /// Which key sends a chat prompt (ADR 0036).
     pub send_key: SendKey,
+    /// Seasonal decoration on the edge of the message box (ADR 0065).
+    pub seasonal_effects: bool,
 }
 
 impl Default for AppSettings {
@@ -110,6 +112,7 @@ impl Default for AppSettings {
             server_context_size: None,
             update_check: true,
             send_key: SendKey::default(),
+            seasonal_effects: true,
         }
     }
 }
@@ -193,6 +196,7 @@ mod tests {
             server_context_size: Some(0),
             update_check: false,
             send_key: SendKey::Enter,
+            seasonal_effects: false,
         };
         save(&path, &s).unwrap();
         assert_eq!(load(&path).settings, s);
@@ -222,6 +226,7 @@ mod tests {
         );
         assert!(!loaded.settings.onboarded);
         assert_eq!(loaded.settings.send_key, SendKey::CtrlEnter);
+        assert!(loaded.settings.seasonal_effects, "on unless switched off");
     }
 
     #[test]
