@@ -1366,6 +1366,20 @@
     },
     {
       "patterns": [
+        "gb10"
+      ],
+      "pci_ids": [],
+      "vendor": "nvidia",
+      "integrated": false,
+      "unified": true,
+      "compute_units": 48,
+      "unit": "SM",
+      "shader_cores": 6144,
+      "boost_mhz": null,
+      "bandwidth_gbs": 273.0
+    },
+    {
+      "patterns": [
         "m1 ultra"
       ],
       "pci_ids": [],

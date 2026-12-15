@@ -2,7 +2,7 @@
 // Release builds with signed updates (M6, ADR 0029).
 //
 //   node scripts/release.mjs build
-//       On each platform (Windows on NIAGARA, Linux on the NUC): builds the
+//       On each platform (Windows on NIAGARA, Linux x64 and arm64): builds the
 //       installers with updater signatures and collects them in
 //       target/release-out/<version>/ under names without spaces.
 //       Needs TAURI_SIGNING_PRIVATE_KEY (the key file's path or its content)
@@ -46,7 +46,8 @@ function targets() {
   }
   if (process.platform === 'linux') {
     return [
-      ['appimage', (f) => f.endsWith('.AppImage'), 'linux-x86_64'],
+      // The updater's key follows the CPU: x86_64 or aarch64 (ADR 0066).
+      ['appimage', (f) => f.endsWith('.AppImage'), process.arch === 'arm64' ? 'linux-aarch64' : 'linux-x86_64'],
       ['deb', (f) => f.endsWith('.deb'), null],
     ];
   }
@@ -92,7 +93,8 @@ function build() {
     }
     console.log(`  ${name}  ${sha256(join(OUT, name))}`);
   }
-  writeFileSync(join(OUT, `platforms-${process.platform}.json`), JSON.stringify(manifest, null, 2));
+  const arch = process.platform === 'linux' && process.arch === 'arm64' ? '-arm64' : '';
+  writeFileSync(join(OUT, `platforms-${process.platform}${arch}.json`), JSON.stringify(manifest, null, 2));
   console.log(`release: collected in ${OUT}`);
 }
 

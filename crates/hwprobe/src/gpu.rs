@@ -13,6 +13,9 @@ use crate::{GpuInfo, GpuVendor, gpu_db};
 pub(crate) fn detect(ram_mb: u64) -> Vec<GpuInfo> {
     let mut gpus = nvml().or_else(nvidia_smi).unwrap_or_default();
     let have_nvidia = !gpus.is_empty();
+    for gpu in &mut gpus {
+        mark_unified_nvidia(gpu, ram_mb);
+    }
 
     for gpu in os_gpus(ram_mb) {
         if have_nvidia && gpu.vendor == GpuVendor::Nvidia {
@@ -28,6 +31,17 @@ pub(crate) fn detect(ram_mb: u64) -> Vec<GpuInfo> {
         gpu_db::enrich(gpu);
     }
     gpus
+}
+
+/// NVIDIA chips that share the system RAM (DGX Spark GB10, Jetson) report no
+/// memory size of their own ("Not Supported"): budget them like Apple Silicon.
+pub(crate) fn mark_unified_nvidia(gpu: &mut GpuInfo, ram_mb: u64) {
+    if gpu.vendor == GpuVendor::Nvidia && gpu.vram_mb == 0 && ram_mb > 0 {
+        tracing::info!(name = %gpu.name, ram_mb, "NVIDIA GPU without own memory, using unified RAM");
+        gpu.unified = true;
+        gpu.vram_mb = ram_mb;
+        gpu.integrated = None;
+    }
 }
 
 /// Bandwidth from bus width (bits) and memory clock (MHz, as NVML reports it:
@@ -144,7 +158,8 @@ pub(crate) fn parse_nvidia_smi(text: &str) -> Vec<GpuInfo> {
         .filter_map(|line| {
             let mut parts = line.split(',').map(str::trim);
             let name = parts.next().filter(|s| !s.is_empty())?;
-            let vram_mb = parts.next()?.parse::<u64>().ok()?;
+            // "[N/A]" on chips without memory of their own (DGX Spark).
+            let vram_mb = parts.next()?.parse::<u64>().unwrap_or(0);
             let driver = parts.next().map(str::to_owned);
             Some(GpuInfo {
                 vendor: GpuVendor::Nvidia,
@@ -413,6 +428,23 @@ mod tests {
         assert_eq!(gpus.len(), 1);
         assert_eq!(gpus[0].vram_mb, 24576);
         assert_eq!(gpus[0].driver.as_deref(), Some("581.57"));
+    }
+
+    #[test]
+    fn dgx_spark_gb10_uses_unified_ram() {
+        let mut gpus = parse_nvidia_smi("NVIDIA GB10, [N/A], 580.95.05\n");
+        assert_eq!(gpus.len(), 1);
+        assert_eq!(gpus[0].vram_mb, 0);
+        mark_unified_nvidia(&mut gpus[0], 121_000);
+        assert!(gpus[0].unified);
+        assert_eq!(gpus[0].vram_mb, 121_000);
+        assert!(!gpus[0].is_integrated());
+        let mut rtx = parse_nvidia_smi("NVIDIA GeForce RTX 3090, 24576, 581.57\n");
+        mark_unified_nvidia(&mut rtx[0], 65_536);
+        assert!(!rtx[0].unified);
+        assert_eq!(rtx[0].vram_mb, 24576);
+        gpu_db::enrich(&mut gpus[0]);
+        assert_eq!(gpus[0].memory_bandwidth_gbs, Some(273.0));
     }
 
     #[test]

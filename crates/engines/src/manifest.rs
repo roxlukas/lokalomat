@@ -377,6 +377,48 @@ mod tests {
     }
 
     #[test]
+    fn linux_arm64_builds_for_dgx_spark_and_cpu_boards() {
+        let m = EngineManifest::llama_cpp();
+        let spark = profile(
+            vec![nvidia("580.95")],
+            vec![Backend::Cuda, Backend::Vulkan, Backend::Cpu],
+        );
+        // DGX OS 7 is Ubuntu 24.04 (glibc 2.39).
+        let noble = HostInfo {
+            glibc: Some((2, 39)),
+            macos: None,
+        };
+        let ids: Vec<_> = m
+            .builds_for_host("linux-arm64", Some(&spark), &noble)
+            .iter()
+            .map(|b| b.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "linux-arm64-cuda13",
+                "linux-arm64-vulkan",
+                "linux-arm64-cpu"
+            ]
+        );
+        let old = profile(vec![nvidia("575.51")], vec![Backend::Cuda, Backend::Cpu]);
+        assert_eq!(
+            m.builds_for_host("linux-arm64", Some(&old), &noble)[0].id,
+            "linux-arm64-cpu"
+        );
+        // Upstream arm64 builds need glibc 2.38: none on Ubuntu 22.04 (2.35).
+        let pi = profile(vec![], vec![Backend::Cpu]);
+        let jammy = HostInfo {
+            glibc: Some((2, 35)),
+            macos: None,
+        };
+        assert!(
+            m.builds_for_host("linux-arm64", Some(&pi), &jammy)
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn builtin_mcp_grafana_is_synced_for_every_desktop() {
         let m = EngineManifest::builtin("mcp-grafana").unwrap();
         assert!(m.unsynced_files().is_empty(), "{:?}", m.unsynced_files());
