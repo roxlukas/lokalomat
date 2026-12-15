@@ -157,6 +157,51 @@
           "sha256": "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b"
         }
       ]
+    },
+    {
+      "id": "linux-arm64-cuda13",
+      "platform": "linux-arm64",
+      "backend": "cuda",
+      "min_driver": 580,
+      "min_glibc": "2.38",
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+          "size": 228562021,
+          "sha256": "add44c88a3ba71f6738f7d8532786d1281a93606410e6e1cd53dd219828e0ca1"
+        },
+        {
+          "name": "cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+          "size": 559873948,
+          "sha256": "30ce779518936d77631f76c507dfe944074b3b1e3018e900c4252377e1378853"
+        }
+      ]
+    },
+    {
+      "id": "linux-arm64-vulkan",
+      "platform": "linux-arm64",
+      "backend": "vulkan",
+      "min_glibc": "2.38",
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-vulkan-arm64.tar.gz",
+          "size": 29302450,
+          "sha256": "de471cf4f19b56cf41e08ea224ab821977a5d04073e493719e1b37fea0148611"
+        }
+      ]
+    },
+    {
+      "id": "linux-arm64-cpu",
+      "platform": "linux-arm64",
+      "backend": "cpu",
+      "min_glibc": "2.38",
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-arm64.tar.gz",
+          "size": 19314037,
+          "sha256": "529eec8ca95e3efda5bfe0adc5d9b14ea034dfeb43d6916028f75e74aa071b8d"
+        }
+      ]
     }
   ],
   "launch": {
