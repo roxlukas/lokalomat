@@ -1,9 +1,9 @@
 <script lang="ts">
   // Seasonal decoration on the message box's edge (ADR 0065). Put it inside the box.
+  // Used on the desktop and on the phone, so it reads no app settings: the theme comes
+  // from <html data-theme> and the system.
   import { onMount } from 'svelte';
   import { EdgeEffect } from '../seasonalEdge';
-  import { settings } from '../settings.svelte';
-  import { logToApp } from '../errors';
 
   let rim = $state<HTMLCanvasElement>();
   let frost = $state<HTMLCanvasElement>();
@@ -17,24 +17,22 @@
       edge = new EdgeEffect({ box, rim, frost, onFrost: (on) => (frosty = on) });
       edge.start();
     } catch (e) {
-      logToApp('warn', `seasonal effects off: ${String(e)}`);
+      // Loaded only here: the phone has no desktop log, and the import would pull it in.
+      void import('../errors').then((m) => m.logToApp('warn', `seasonal effects off: ${String(e)}`)).catch(() => undefined);
       return;
     }
-    // A theme chosen in the system changes the colours.
+    // A theme chosen in the system or in the app changes the colours.
     const dark = window.matchMedia('(prefers-color-scheme: dark)');
     const onScheme = () => edge?.reset();
     dark.addEventListener('change', onScheme);
+    const themed = new MutationObserver(() => requestAnimationFrame(onScheme));
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => {
       dark.removeEventListener('change', onScheme);
+      themed.disconnect();
       edge?.destroy();
       edge = null;
     };
-  });
-
-  $effect(() => {
-    void settings.value.theme;
-    // Wait for the new colours to land on <html>.
-    requestAnimationFrame(() => edge?.reset());
   });
 </script>
 

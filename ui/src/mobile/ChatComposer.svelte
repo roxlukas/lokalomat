@@ -3,7 +3,9 @@
   import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRightIcon';
   import Stop from 'phosphor-svelte/lib/StopIcon';
   import X from 'phosphor-svelte/lib/XIcon';
+  import SeasonalEdge from '../lib/components/SeasonalEdge.svelte';
   import { t } from '../lib/i18n/index.svelte';
+  import { phone } from './phone.svelte';
 
   /**
    * The input of the phone chat: one rounded box with the text on top and a row of
@@ -35,6 +37,7 @@
 </script>
 
 <form class="composer" onsubmit={(e) => (e.preventDefault(), onSend())}>
+  {#if phone.seasonal}<SeasonalEdge />{/if}
   {#if images.length}
     <ul class="attachments" aria-label={t('chat.image.attached')}>
       {#each images as uri, i (i)}
@@ -64,6 +67,9 @@
 
 <style>
   .composer {
+    /* Holds the seasonal decoration (ADR 0065): its frost sits under the text. */
+    position: relative;
+    isolation: isolate;
     display: grid;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
@@ -152,7 +158,8 @@
     padding: 0;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-pill);
-    background: transparent;
+    /* Solid, the box's own colour: the seasonal frost (ADR 0065) must not show through. */
+    background: var(--surface);
     color: var(--text);
   }
 
@@ -168,8 +175,11 @@
     color: var(--accent-contrast);
   }
 
+  /* Faded with solid colours, not opacity, so nothing shows through. */
   .send:disabled {
-    opacity: 0.4;
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--surface));
+    background: color-mix(in srgb, var(--accent) 40%, var(--surface));
+    color: color-mix(in srgb, var(--accent-contrast) 40%, var(--surface));
   }
 
   .stop {

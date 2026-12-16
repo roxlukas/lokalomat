@@ -53,7 +53,7 @@ or tree beside the box). The owner chose **B**, the most discreet one.
 
 ## Consequences
 
-- Only the desktop Workshop box is decorated; the phone's composer is not (yet).
+- The desktop Workshop box and, since Android 0.3.4-a, the phone's message box (`ChatComposer`, chat with the computer and on the phone) are decorated. The phone keeps its own switch (Settings → Wygląd, `localStorage` `lokalomat.phone.seasonal`, on by default), because it has no `AppSettings`; `SeasonalEdge` reads no app settings and follows `<html data-theme>` itself.
 - Text in the box is never covered: the frost reaches at most ~15 px from the edges
   and the lights hang a few px into the top padding.
 - New occasions are a case in `occasionFor` and a branch in `buildRim`.

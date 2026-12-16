@@ -15,6 +15,7 @@ import type { RemoteTool } from './mcp';
 
 const PRO_KEY = 'lokalomat.phone.pro';
 const TOOLS_KEY = 'lokalomat.phone.computer-tools';
+const SEASONAL_KEY = 'lokalomat.phone.seasonal';
 
 function readPro(): boolean {
   try {
@@ -29,6 +30,14 @@ function readFlag(key: string): boolean {
     return localStorage.getItem(key) === '1';
   } catch {
     return false;
+  }
+}
+
+function readSeasonal(): boolean {
+  try {
+    return localStorage.getItem(SEASONAL_KEY) !== '0';
+  } catch {
+    return true;
   }
 }
 
@@ -67,6 +76,20 @@ class Phone {
       localStorage.setItem(TOOLS_KEY, value ? '1' : '0');
     } catch {
       /* storage can be blocked */
+    }
+  }
+
+  /** Seasonal decoration on the message box (ADR 0065); on unless switched off. */
+  #seasonal = $state(readSeasonal());
+  get seasonal(): boolean {
+    return this.#seasonal;
+  }
+  set seasonal(value: boolean) {
+    this.#seasonal = value;
+    try {
+      localStorage.setItem(SEASONAL_KEY, value ? '1' : '0');
+    } catch {
+      /* storage can be blocked: the choice lasts until the app closes */
     }
   }
 
