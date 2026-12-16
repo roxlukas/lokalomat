@@ -122,6 +122,15 @@
     <MobileInspector />
   {/if}
 
+  <section aria-labelledby="look-title">
+    <h3 id="look-title">{t('mobile.settings.look')}</h3>
+    <label class="switch">
+      <span>{t('settings.seasonal.title')}</span>
+      <input type="checkbox" role="switch" checked={phone.seasonal} onchange={(e) => (phone.seasonal = e.currentTarget.checked)} />
+    </label>
+    <p class="muted small tip">{t('settings.seasonal.hint')}</p>
+  </section>
+
   <section class="about" aria-labelledby="about-title">
     <h3 id="about-title">{t('mobile.settings.about')}</h3>
     <div class="about-head">
@@ -216,6 +225,52 @@
     flex: none;
     font-weight: 600;
     color: var(--accent);
+  }
+
+  .switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 48px;
+    font-weight: 500;
+  }
+
+  .switch input {
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 24px;
+    margin: 0;
+    border-radius: var(--radius-pill);
+    background: var(--border-strong);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease);
+  }
+
+  .switch input::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--surface);
+    transition: transform var(--dur-fast) var(--ease);
+  }
+
+  .switch input:checked {
+    background: var(--accent);
+  }
+
+  .switch input:checked::after {
+    transform: translateX(20px);
+  }
+
+  .tip {
+    margin: 0;
   }
 
   .about {
