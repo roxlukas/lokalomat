@@ -79,6 +79,8 @@ async fn main() {
         projector: None,
         ngram_table: false,
         min_engine_version: None,
+        moe: false,
+        weights_fit_gpu: true,
     };
     let messages = [ChatMessage {
         role: "user".into(),

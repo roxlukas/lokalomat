@@ -24,7 +24,7 @@ use crate::llama::{ChatMessage, ChatParams};
 use crate::queue::{DecisionRequest, JobQueue};
 use crate::service::{
     EngineService, LoadRequest, MAX_SERVER_CTX, MAX_TOOLS_CTX, SlotView, Upstream, chosen_ctx,
-    ctx_plan_measured, error_codes, measured_kv_per_1k_mb,
+    ctx_plan_measured, error_codes, measured_kv_per_1k_mb, weights_fit,
 };
 
 /// A failure with a code the UI translates (`jobs.errors.*` / `errors.*`).
@@ -363,6 +363,11 @@ impl ModeRunner {
             measured_kv_per_1k_mb(&path),
         );
         let ctx_size = chosen_ctx(self.resolver.context_size(), &path);
+        let weights_fit_gpu = weights_fit(
+            self.resolver.budget_mb(),
+            r.variant.memory_estimate_mb,
+            measured_kv_per_1k_mb(&path),
+        );
         Ok(LoadRequest {
             model_id: r.model.id.clone(),
             variant_id: r.variant.id.clone(),
@@ -376,6 +381,8 @@ impl ModeRunner {
             projector: r.projector(),
             ngram_table: r.has_ngram_table(),
             min_engine_version: r.model.min_engine_version.clone(),
+            moe: r.model.tags.iter().any(|t| t == "moe"),
+            weights_fit_gpu,
         })
     }
 
@@ -509,6 +516,9 @@ impl ModeRunner {
             projector: None,
             ngram_table: false,
             min_engine_version: r.model.min_engine_version.clone(),
+            moe: r.model.tags.iter().any(|t| t == "moe"),
+            // No n-gram table: llama.cpp decides by itself (ADR 0067).
+            weights_fit_gpu: true,
         })
     }
 

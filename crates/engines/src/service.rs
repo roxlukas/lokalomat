@@ -173,6 +173,39 @@ pub fn ctx_plan_measured(
     }
 }
 
+/// True when the weights of a model of `model_mb` (catalog estimate) and a
+/// [`MIN_CTX`] compact cache fit in `budget_mb`, worked out like
+/// [`ctx_plan_measured`]; an unknown budget fits (ADR 0067).
+pub fn weights_fit(budget_mb: Option<u64>, model_mb: u64, measured_kv_per_1k: Option<u64>) -> bool {
+    let Some(budget) = budget_mb else {
+        return true;
+    };
+    let guess = kv_per_1k_mb(model_mb);
+    let weights = model_mb.saturating_sub(guess * ESTIMATE_CTX_TOKENS / 1024);
+    // MIN_CTX (2k) tokens of q8_0 cache take as much as 1k tokens of f16.
+    let kv = measured_kv_per_1k.unwrap_or(guess);
+    weights + kv + CTX_RESERVE_MB <= budget
+}
+
+/// Where the experts of `req` go (ADR 0067). Only a MoE model on Auto layers
+/// gets a placement: `-ngl` set in the Inspector is the user's own choice.
+/// A model with an n-gram table has its own `-ot` rule, with which llama.cpp
+/// decides nothing, so the app moves its experts when the weights do not fit.
+pub fn moe_placement(
+    req: &LoadRequest,
+    gpu_layers: Option<u32>,
+    engine_ready: bool,
+) -> Option<llama::MoePlacement> {
+    if !req.moe || gpu_layers.is_some() || !engine_ready {
+        return None;
+    }
+    match (req.ngram_table, req.weights_fit_gpu) {
+        (false, _) => Some(llama::MoePlacement::Fit),
+        (true, true) => None,
+        (true, false) => Some(llama::MoePlacement::ExpertsInRam),
+    }
+}
+
 /// Safety margin on a measured KV cache, for llama.cpp's buffers that grow
 /// with the window.
 const KV_MARGIN_PERCENT: u64 = 20;
@@ -356,6 +389,10 @@ pub struct LoadRequest {
     /// Oldest engine version that runs the model (catalog `min_engine_version`,
     /// ADR 0059): an older installed engine is updated before the load.
     pub min_engine_version: Option<String>,
+    /// A mixture-of-experts model (catalog tag `moe`, ADR 0067).
+    pub moe: bool,
+    /// Its weights and the smallest window fit the GPU budget ([`weights_fit`]).
+    pub weights_fit_gpu: bool,
 }
 
 /// One `llama-server` slot as the Serwer view lists it (ADR 0058).
@@ -986,6 +1023,7 @@ impl EngineService {
         let path = self.lock().server.as_ref().map(|s| s.model_path.clone());
         let projector = self.lock().loaded_extras.projector.clone();
         let ngram_table = self.lock().loaded_extras.ngram.is_some();
+        let loaded_extras_moe = self.lock().loaded_extras.moe;
         self.stop_server().await;
         if let (Some(loaded), Some(path)) = (loaded, path) {
             let req = LoadRequest {
@@ -1001,6 +1039,8 @@ impl EngineService {
                 projector,
                 ngram_table,
                 min_engine_version: None,
+                moe: loaded_extras_moe.is_some(),
+                weights_fit_gpu: loaded_extras_moe != Some(llama::MoePlacement::ExpertsInRam),
             };
             let ctx = req.context(&[]);
             let _guard = self.generation.lock().await;
@@ -1045,6 +1085,9 @@ impl EngineService {
         let extras = self.launch_extras(req);
         if let Some(n) = extras.ngram {
             tracing::info!(model = %req.model_id, placement = ?n, "n-gram table placement chosen by free RAM");
+        }
+        if let Some(m) = extras.moe {
+            tracing::info!(model = %req.model_id, placement = ?m, "MoE experts: llama.cpp sizes the GPU cache (--moe-cache-fit)");
         }
         let loading = LoadedModel {
             model_id: req.model_id.clone(),
@@ -1243,7 +1286,13 @@ impl EngineService {
             draft,
             projector: req.projector.clone(),
             ngram: self.ngram_placement(req),
+            moe: moe_placement(req, params.gpu_layers, self.moe_cache_fit_ready()),
         }
+    }
+
+    /// The installed engine has `--moe-cache-fit` (ADR 0067).
+    fn moe_cache_fit_ready(&self) -> bool {
+        self.engine_ready(Some(llama::MOE_CACHE_FIT_MIN_ENGINE))
     }
 
     /// Where the n-gram table of `req` goes (ADR 0058). While the same model
@@ -2391,6 +2440,59 @@ mod tests {
     }
 
     #[test]
+    fn weights_fit_reads_the_estimate_without_its_cache() {
+        // Qwen4 35B-A3B UD-IQ4_XS: estimate 23 490 MB, ~19.7 GB of weights.
+        assert!(weights_fit(None, 23_490, Some(30)), "unknown budget");
+        assert!(weights_fit(Some(23_552), 23_490, Some(30)), "24 GB card");
+        assert!(!weights_fit(Some(15_872), 23_490, Some(30)), "16 GB card");
+        assert!(!weights_fit(Some(7_680), 23_490, Some(30)), "8 GB card");
+        // A small dense model fits an 8 GB card.
+        assert!(weights_fit(Some(7_680), 6_000, None));
+    }
+
+    #[test]
+    fn moe_experts_move_only_on_auto_layers_and_a_new_engine() {
+        use llama::MoePlacement::{ExpertsInRam, Fit};
+        let mut req = LoadRequest {
+            model_id: "m".into(),
+            variant_id: "v".into(),
+            name: "M".into(),
+            path: PathBuf::from("/m/x.gguf"),
+            memory_estimate_mb: 20_000,
+            supports_tools: false,
+            ctx_size: None,
+            ctx_limit: 8192,
+            kv_compact: false,
+            projector: None,
+            ngram_table: false,
+            min_engine_version: None,
+            moe: false,
+            weights_fit_gpu: false,
+        };
+        assert_eq!(moe_placement(&req, None, true), None, "dense model");
+        req.moe = true;
+        assert_eq!(moe_placement(&req, None, true), Some(Fit));
+        assert_eq!(
+            moe_placement(&req, Some(20), true),
+            None,
+            "-ngl from the Inspector"
+        );
+        assert_eq!(
+            moe_placement(&req, None, false),
+            None,
+            "engine without the flag"
+        );
+        req.ngram_table = true;
+        assert_eq!(moe_placement(&req, None, true), Some(ExpertsInRam));
+        req.weights_fit_gpu = true;
+        assert_eq!(
+            moe_placement(&req, None, true),
+            None,
+            "fits: all on the card"
+        );
+    }
+
+    #[test]
     fn gpu_share_scales_with_offloaded_layers() {
         assert_eq!(gpu_share_mb(8000, 0, Some(32)), 0, "processor only");
         assert_eq!(gpu_share_mb(8000, 16, Some(32)), 4000);
@@ -2518,6 +2620,8 @@ mod tests {
             projector: None,
             ngram_table: false,
             min_engine_version: None,
+            moe: false,
+            weights_fit_gpu: true,
         };
         assert_eq!(req.context(&tools), 8192, "auto is capped by memory");
         req.ctx_size = Some(65536);
@@ -2634,6 +2738,8 @@ mod tests {
             projector: None,
             ngram_table: false,
             min_engine_version: None,
+            moe: false,
+            weights_fit_gpu: true,
         };
         let q = lokalsi_core::decisions::Question {
             id: "q".into(),
@@ -2691,6 +2797,8 @@ mod tests {
             projector: None,
             ngram_table: false,
             min_engine_version: None,
+            moe: false,
+            weights_fit_gpu: true,
         };
         Arc::clone(&s)
             .run_chat(reply.id, req, ChatParams::default())
