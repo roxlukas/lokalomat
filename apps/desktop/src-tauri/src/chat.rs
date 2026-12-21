@@ -305,6 +305,12 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
         lokalsi_engines::service::measured_kv_per_1k_mb(&path),
     );
     let ctx_size = lokalsi_engines::service::chosen_ctx(ctx_size, &path);
+    // Whether a MoE model with an n-gram table keeps its experts on the card (ADR 0067).
+    let weights_fit_gpu = lokalsi_engines::service::weights_fit(
+        budget_mb,
+        variant.memory_estimate_mb,
+        lokalsi_engines::service::measured_kv_per_1k_mb(&path),
+    );
     // A model that can see loads its projector when it is downloaded (ADR 0054).
     let projector = model
         .features
@@ -336,6 +342,8 @@ fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<L
             })
         }),
         min_engine_version: model.min_engine_version.clone(),
+        moe: model.tags.iter().any(|t| t == "moe"),
+        weights_fit_gpu,
     })
 }
 

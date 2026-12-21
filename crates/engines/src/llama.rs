@@ -60,6 +60,38 @@ pub struct LaunchExtras {
     pub projector: Option<PathBuf>,
     /// Where the n-gram embedding table of a split GGUF lives (ADR 0058).
     pub ngram: Option<NgramPlacement>,
+    /// Experts of a mixture-of-experts model in RAM, with a GPU cache of the
+    /// busy ones, when the model does not fit the card (ADR 0067).
+    pub moe: Option<MoePlacement>,
+}
+
+/// How llama.cpp places the experts of a MoE model (ADR 0067). Both let
+/// `--moe-cache-fit` size the GPU cache of experts from free memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoePlacement {
+    /// llama.cpp decides: experts stay on the card when the model fits,
+    /// otherwise all go to RAM and a cache of them fills the free VRAM.
+    Fit,
+    /// The app puts all experts in RAM itself. llama.cpp keeps any `-ot` rule
+    /// as given and then decides nothing, so a model with its own rule (the
+    /// n-gram table, ADR 0058) needs this when it does not fit.
+    ExpertsInRam,
+}
+
+/// llama.cpp's own pattern of the expert tensors (`-cmoe`, b13563).
+pub const MOE_EXPERTS_CPU: &str = r"\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU";
+
+/// Oldest engine version (llama.cpp b13563) with `--moe-cache-fit`.
+pub const MOE_CACHE_FIT_MIN_ENGINE: &str = "v1.2.0";
+
+impl MoePlacement {
+    pub fn args(self) -> Vec<&'static str> {
+        match self {
+            MoePlacement::Fit => vec!["--moe-cache-fit"],
+            MoePlacement::ExpertsInRam => vec!["-ot", MOE_EXPERTS_CPU, "--moe-cache-fit"],
+        }
+    }
 }
 
 /// Where llama.cpp keeps an n-gram embedding table (Qwen4, ADR 0058). The
@@ -139,6 +171,10 @@ impl LaunchExtras {
         }
         if let Some(n) = self.ngram {
             args.extend(n.args().map(str::to_owned));
+        }
+        // llama.cpp appends every `-ot` rule, so this works with the n-gram one.
+        if let Some(m) = self.moe {
+            args.extend(m.args().into_iter().map(str::to_owned));
         }
         args
     }
@@ -1083,6 +1119,37 @@ mod tests {
     }
 
     #[test]
+    fn moe_experts_go_to_ram_next_to_the_ngram_table() {
+        let fit = LaunchExtras {
+            moe: Some(MoePlacement::Fit),
+            ..LaunchExtras::default()
+        };
+        assert_eq!(fit.args(), ["--moe-cache-fit"]);
+        let qwen4 = LaunchExtras {
+            ngram: Some(NgramPlacement::Ram),
+            moe: Some(MoePlacement::ExpertsInRam),
+            ..LaunchExtras::default()
+        };
+        assert_eq!(
+            qwen4.args(),
+            [
+                "-ot",
+                "per_layer_token_embd=CPU",
+                "-lzm",
+                "off",
+                "-ot",
+                r"\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU",
+                "--moe-cache-fit"
+            ]
+        );
+        let manual = LaunchExtras {
+            gpu_layers: Some(20),
+            ..LaunchExtras::default()
+        };
+        assert_eq!(manual.args(), ["-ngl", "20"], "no MoE flags of its own");
+    }
+
+    #[test]
     fn compact_kv_adds_flash_attention_and_q8_cache() {
         let mut config = ServerConfig {
             binary: PathBuf::from("llama-server"),
@@ -1116,6 +1183,7 @@ mod tests {
             }),
             projector: None,
             ngram: None,
+            moe: None,
         };
         let spec = launch_args(&config, 1, "t");
         assert_eq!(

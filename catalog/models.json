@@ -251,7 +251,6 @@
       "publisher": "Qwen (Alibaba)",
       "modality": "llm",
       "engine": "llama-cpp",
-      "min_engine_version": "v1.1.1",
       "params_b": 35.0,
       "active_params_b": 3.0,
       "description_pl": "Nowy model MoE, który część wiedzy trzyma w RAM albo na dysku, więc mniej obciąża kartę graficzną.",
@@ -325,7 +324,7 @@
       "tags": [
         "moe"
       ],
-      "benchmark": []
+      "min_engine_version": "v1.1.1"
     },
     {
       "id": "qwen3.6-35b-a3b",
@@ -1682,6 +1681,73 @@
       "benchmark": [
         "muse-glimmer:30b-q4_K_M-dflash"
       ]
+    },
+    {
+      "id": "muse-glimmer-1.5-30b",
+      "name": "Muse Glimmer 1.5 30B",
+      "publisher": "Meta",
+      "modality": "llm",
+      "engine": "llama-cpp",
+      "params_b": 29.6,
+      "description_pl": "Nowa wersja Muse Glimmer, która widzi obrazy i lepiej działa jako agent.",
+      "description_en": "The new Muse Glimmer that sees images and works better as an agent.",
+      "languages": [
+        "en"
+      ],
+      "features": [
+        "chat",
+        "tools",
+        "vision"
+      ],
+      "license": {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "commercial": "yes",
+        "eu_allowed": true,
+        "gated": false
+      },
+      "variants": [
+        {
+          "id": "int4_q4_k",
+          "label": "Q4_K (INT4)",
+          "files": [
+            {
+              "repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+              "path": "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+              "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa",
+              "size": 15686273440,
+              "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91",
+              "role": "model"
+            },
+            {
+              "repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+              "path": "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
+              "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa",
+              "size": 1664293760,
+              "sha256": "7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827",
+              "role": "mmproj"
+            }
+          ],
+          "memory_estimate_mb": 19226,
+          "platforms": [
+            "windows-x64",
+            "linux-x64",
+            "linux-arm64",
+            "macos-arm64"
+          ],
+          "recommended_backends": [
+            "cuda",
+            "metal",
+            "vulkan",
+            "cpu"
+          ],
+          "recommended": true
+        }
+      ],
+      "tags": [
+        "nowy"
+      ],
+      "min_engine_version": "v1.2.0"
     },
     {
       "id": "ornith-1.5-35b-a3b",
