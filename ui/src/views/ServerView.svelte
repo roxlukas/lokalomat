@@ -7,9 +7,12 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import Check from '@lucide/svelte/icons/check';
   import X from '@lucide/svelte/icons/x';
+  import MessageCircle from '@lucide/svelte/icons/message-circle';
+  import Smartphone from '@lucide/svelte/icons/smartphone';
   import { getLocale, t } from '../lib/i18n/index.svelte';
   import { inTauri, ipc, type BoardModel, type ServerLogEntry, type ServerStatus } from '../lib/ipc';
   import { describeError } from '../lib/feedback';
+  import { boardSource } from '../lib/serverBoard';
   import { settings } from '../lib/settings.svelte';
   import ViewHost from '../lib/components/ViewHost.svelte';
   import { registeredServerTabs } from '../lib/edition/registry';
@@ -274,6 +277,7 @@
     {:else}
       <ul class="board">
         {#each board as m (m.slot)}
+          {@const source = boardSource(m)}
           <li class="card" class:active={m.status !== 'ready'}>
             <div class="card-top">
               <span class="badge {m.status}" title={STATUS_CODE[m.status]}>
@@ -282,7 +286,11 @@
               {#if m.status === 'generating' && m.tokens_per_second !== null}
                 <span class="muted small mono">{t('server.board.speed', { tps: tps(m.tokens_per_second) })}</span>
               {/if}
-              {#if m.key && m.status !== 'loading'}<span class="muted small">{t('server.board.from', { key: m.key })}</span>{/if}
+              {#if source}
+                <span class="source muted small">
+                  {#if m.client === 'phone'}<Smartphone size={14} aria-hidden="true" />{:else if m.client === 'desktop'}<MessageCircle size={14} aria-hidden="true" />{/if}{t(source.text, source.vars)}
+                </span>
+              {/if}
               {#if m.waiting > 0}<span class="muted small">{t('server.board.waiting', { count: m.waiting })}</span>{/if}
             </div>
             <div class="card-row">
@@ -649,6 +657,12 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .source {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
   }
 
   .badge {

@@ -19,6 +19,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use crate::activity::{Activity, Slot, Source, Tracked};
 use crate::builtin;
 use crate::images::{self, ImageMaker};
 use crate::install::{self, InstallError};
@@ -264,7 +265,7 @@ const CTX_HEADROOM: u32 = 6144;
 pub const DEFAULT_ANSWER_TOKENS: u32 = 16_384;
 
 /// `max_tokens` of a one-shot completion without its own limit (pipelines,
-/// phone): [`DEFAULT_ANSWER_TOKENS`] plus about as much as the prompt (≈3
+/// answers sent to the phone in one piece): [`DEFAULT_ANSWER_TOKENS`] plus about as much as the prompt (≈3
 /// characters per token), so a translation of a long text still fits, but
 /// never more than what is left of the context window `ctx`.
 pub fn default_answer_tokens(messages: &[llama::ChatMessage], ctx: u32) -> u32 {
@@ -528,6 +529,8 @@ pub struct EngineService {
     primary: Option<Arc<EngineService>>,
     /// Second slots of this engine; stopped before installing or removing it.
     slots: Mutex<Vec<std::sync::Weak<EngineService>>>,
+    /// Requests in flight, for the Serwer view (ADR 0072). Second slots share it.
+    activity: Arc<Activity>,
 }
 
 impl EngineService {
@@ -571,6 +574,7 @@ impl EngineService {
             slot,
             primary: None,
             slots: Mutex::new(Vec::new()),
+            activity: Arc::default(),
         });
         let installed = service.installed().ok().flatten();
         service.lock().state = if installed.is_some() {
@@ -634,6 +638,7 @@ impl EngineService {
             slot: slot.to_owned(),
             primary: Some(Arc::clone(primary)),
             slots: Mutex::new(Vec::new()),
+            activity: Arc::clone(&primary.activity),
         });
         primary
             .slots
@@ -644,6 +649,17 @@ impl EngineService {
             service.set_scheduler(scheduler);
         }
         service
+    }
+
+    /// What programs, phones and the chat are asking the models now (ADR 0072).
+    pub fn activity(&self) -> &Arc<Activity> {
+        &self.activity
+    }
+
+    /// One question of the chat on this computer to `model` (ADR 0072).
+    fn track_chat(&self, model: &LoadRequest) -> Tracked {
+        let id = format!("{}:{}", model.model_id, model.variant_id);
+        self.activity.track(Slot::Chat, Source::Desktop, Some(id))
     }
 
     /// Scheduler resident key and log name of this slot.
@@ -1508,6 +1524,10 @@ impl EngineService {
             history.insert(0, ChatMessage::text("system", prompt));
         }
 
+        // The Serwer view follows each question to the model on its own, like an
+        // agent's requests: while a tool runs the model does nothing (ADR 0072).
+        let mut tracked = Some(self.track_chat(model));
+
         // Wait for any running generation (one slot).
         self.update_message(message_id, MessageStatus::Queued, None);
         let turn = tokio::select! {
@@ -1619,6 +1639,7 @@ impl EngineService {
         let mut shape = (0, 0, 0);
 
         for round in 0..=MAX_TOOL_ROUNDS {
+            let question = tracked.take().unwrap_or_else(|| self.track_chat(model));
             // A picture was made: take the turn again and bring the chat model back
             // when it had to go (ADR 0071).
             if turn.is_none() {
@@ -1654,7 +1675,13 @@ impl EngineService {
                 self.events.chat_delta(message_id, "\n\n", "");
             }
             let events = Arc::clone(&self.events);
-            let mut on_delta = move |c: &str, r: &str| events.chat_delta(message_id, c, r);
+            let writing = &question;
+            let mut on_delta = move |c: &str, r: &str| {
+                writing.tokens(1, None, None);
+                if !c.is_empty() || !r.is_empty() {
+                    events.chat_delta(message_id, c, r);
+                }
+            };
             // After the last allowed round the model must answer without tools.
             let offered: &[serde_json::Value] = if round < MAX_TOOL_ROUNDS {
                 &openai_tools
@@ -1667,6 +1694,7 @@ impl EngineService {
             let mut trims = 0;
             let result = loop {
                 shape = prompt_shape(&convo, offered);
+                question.prompt();
                 let result = stream_with(
                     &self.http,
                     &endpoint,
@@ -1728,6 +1756,9 @@ impl EngineService {
                     return;
                 }
             };
+            let total = out.tokens.and_then(|n| u64::try_from(n).ok());
+            question.tokens(0, total, out.tokens_per_second);
+            drop(question);
             content.push_str(&out.content);
             reasoning.push_str(&out.reasoning);
 
@@ -2121,6 +2152,30 @@ impl EngineService {
         })
     }
 
+    /// The engine as installed and running `req` on `port`, without a process (tests).
+    #[cfg(test)]
+    pub(crate) fn pretend_loaded(&self, dir: &Path, port: u16, req: &LoadRequest) {
+        self.db
+            .conn()
+            .execute(
+                "INSERT INTO installed_engines (engine_id, build_id, version, backend, dir, installed_at)
+                 VALUES ('llama-cpp', 'win-cuda13', 'v1.2.0', 'cuda', ?1, 0)",
+                params![dir.join("engines").to_string_lossy()],
+            )
+            .unwrap();
+        let mut inner = self.lock();
+        inner.server = Some(RunningServer::listening(port, req.path.clone()));
+        inner.loaded = Some(LoadedModel {
+            model_id: req.model_id.clone(),
+            variant_id: req.variant_id.clone(),
+            name: req.name.clone(),
+            memory_estimate_mb: req.memory_estimate_mb,
+            since: 0,
+            ctx: req.context(&[]),
+            kv_compact: req.kv_compact,
+        });
+    }
+
     /// Installs the engine if needed, makes room and loads `model`.
     /// The caller holds the turn (`generation`).
     async fn load_for_turn(
@@ -2210,7 +2265,8 @@ impl EngineService {
     /// the model and waits for its turn like a chat job. `on_status` reports
     /// `preparing` / `loading_model` / `running`. Without `params.max_tokens`
     /// the answer is limited by [`default_answer_tokens`], so a thinking model
-    /// cannot run until the context window is full (ADR 0025).
+    /// cannot run until the context window is full (ADR 0025) – unless the caller
+    /// asks for that with `params.whole_window` (someone watches and can stop it).
     /// Errors are `(code, detail)` with `error_codes`; cancelling returns `interrupted`.
     pub async fn complete(
         self: &Arc<Self>,
@@ -2225,7 +2281,8 @@ impl EngineService {
     }
 
     /// [`Self::complete`] that also hands every fragment `(content, reasoning)`
-    /// to `on_delta` as it arrives (the phone's streamed chat, ADR 0046).
+    /// to `on_delta` as it arrives (the phone's streamed chat, ADR 0046); both
+    /// are empty while the model writes a tool call.
     pub async fn complete_with(
         self: &Arc<Self>,
         model: &LoadRequest,
@@ -2238,7 +2295,7 @@ impl EngineService {
         let interrupted = || (error_codes::INTERRUPTED, "cancelled".to_owned());
         let (_guard, endpoint) = self.ready(model, cancel, on_status).await?;
         let mut params = self.with_model_defaults(model, params.clone());
-        if params.max_tokens.is_none() {
+        if params.max_tokens.is_none() && !params.whole_window {
             params.max_tokens = Some(default_answer_tokens(messages, model.context(&[])));
         }
         let params = &params;
@@ -2980,13 +3037,6 @@ mod tests {
     async fn an_answer_without_room_keeps_its_text_and_runs_no_half_tool() {
         let dir = tempfile::tempdir().unwrap();
         let s = service(dir.path());
-        s.db.conn()
-            .execute(
-                "INSERT INTO installed_engines (engine_id, build_id, version, backend, dir, installed_at)
-                 VALUES ('llama-cpp', 'win-cuda13', 'v1.2.0', 'cuda', ?1, 0)",
-                params![dir.path().join("engines").to_string_lossy()],
-            )
-            .unwrap();
         let (port, asked) = cut_server().await;
         let req = LoadRequest {
             model_id: "m".into(),
@@ -3004,19 +3054,7 @@ mod tests {
             moe: false,
             weights_fit_gpu: true,
         };
-        {
-            let mut inner = s.lock();
-            inner.server = Some(RunningServer::listening(port, req.path.clone()));
-            inner.loaded = Some(LoadedModel {
-                model_id: "m".into(),
-                variant_id: "v".into(),
-                name: "M".into(),
-                memory_estimate_mb: 100,
-                since: 0,
-                ctx: DEFAULT_CTX,
-                kv_compact: false,
-            });
-        }
+        s.pretend_loaded(dir.path(), port, &req);
         // The loaded model stays, unless its file was replaced (ADR 0069).
         let replaced = LoadRequest {
             path: dir.path().join("newer.gguf"),

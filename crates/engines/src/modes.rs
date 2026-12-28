@@ -8,7 +8,7 @@
 //! [`LibraryResolver`] does the same from the catalog and the database.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use lokalsi_core::catalog::ModelRef;
 use lokalsi_core::catalog::{Catalog, Modality, Model, Variant};
@@ -20,6 +20,7 @@ use lokalsi_core::library::Library;
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
+use crate::activity::{Activity, Tracked};
 use crate::llama::{ChatMessage, ChatOutcome, ChatParams};
 use crate::queue::{DecisionRequest, JobQueue};
 use crate::service::{
@@ -266,9 +267,21 @@ pub struct ModeRunner {
 pub trait Progress: Send {
     fn job(&mut self, _job_id: i64) {}
     fn status(&mut self, _status: MessageStatus) {}
+    /// Tokens of a chat answer: `add` more, or the engine's own `total` and speed at the end.
+    fn tokens(&mut self, _add: u64, _total: Option<u64>, _tps: Option<f64>) {}
 }
 
 impl Progress for () {}
+
+/// The Serwer view follows the answer (ADR 0072).
+impl Progress for Tracked {
+    fn status(&mut self, status: MessageStatus) {
+        Tracked::status(self, status);
+    }
+    fn tokens(&mut self, add: u64, total: Option<u64>, tps: Option<f64>) {
+        Tracked::tokens(self, add, total, tps);
+    }
+}
 
 impl ModeRunner {
     pub fn new(
@@ -302,6 +315,11 @@ impl ModeRunner {
     /// The decision models' llama.cpp slot (memory meter, stop, tests).
     pub fn decider(&self) -> &Arc<EngineService> {
         &self.decider
+    }
+
+    /// What programs, phones and the chat are asking the slots now (ADR 0072).
+    pub fn activity(&self) -> &Arc<Activity> {
+        self.llm.activity()
     }
 
     /// The chat and decision slots of llama.cpp, as the Serwer view lists them (ADR 0058).
@@ -437,6 +455,8 @@ impl ModeRunner {
     ///
     /// An answer that ran out of room ends with the error `answer_cut` after its
     /// pieces (ADR 0070): the reader keeps the text and can say what happened.
+    /// It may fill the whole context window, like a chat on the computer: the reader
+    /// sees it being written and can stop it.
     pub async fn chat_stream(
         &self,
         messages: &[ChatMessage],
@@ -446,8 +466,12 @@ impl ModeRunner {
         cancel: &CancellationToken,
         on_piece: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<(String, String), ModeError> {
+        let params = ChatParams {
+            whole_window: true,
+            ..params.clone()
+        };
         let (answer, name, out) = self
-            .answer(messages, model, params, progress, cancel, on_piece)
+            .answer(messages, model, &params, progress, cancel, on_piece)
             .await?;
         for call in calls_at_end(&answer, &out)? {
             on_piece(Piece::ToolCall(call));
@@ -472,6 +496,11 @@ impl ModeRunner {
         }
         let mut filter = ThinkFilter::default();
         let mut said_thinking = false;
+        // The status and the token count come from two callbacks of one request.
+        let progress = Mutex::new(progress);
+        let report = |f: &mut dyn FnMut(&mut dyn Progress)| {
+            f(&mut **progress.lock().unwrap_or_else(|p| p.into_inner()));
+        };
         let out = self
             .llm
             .complete_with(
@@ -479,8 +508,10 @@ impl ModeRunner {
                 messages,
                 params,
                 cancel,
-                &mut |s| progress.status(s),
+                &mut |s| report(&mut |p| p.status(s)),
                 &mut |content, reasoning| {
+                    // One event of the engine is one token (ADR 0058).
+                    report(&mut |p| p.tokens(1, None, None));
                     let shown = filter.push(content);
                     if !said_thinking
                         && shown.is_empty()
@@ -496,6 +527,8 @@ impl ModeRunner {
             )
             .await
             .map_err(|(code, detail)| ModeError::new(code, detail))?;
+        let total = out.tokens.and_then(|n| u64::try_from(n).ok());
+        report(&mut |p| p.tokens(0, total, out.tokens_per_second));
         let tail = filter.finish();
         if !tail.is_empty() {
             on_piece(Piece::Text(&tail));
@@ -807,6 +840,346 @@ mod tests {
         assert_eq!(filtered(&["<th"]), "<th");
         // Never closed: nothing to show (the caller reports an empty answer).
         assert_eq!(filtered(&["<think>no end"]), "");
+    }
+
+    /// One installed chat model with tools.
+    struct OneModel(PathBuf);
+    impl ModelResolver for OneModel {
+        fn resolve(
+            &self,
+            modality: Modality,
+            _: Option<&ModelRef>,
+            _: bool,
+        ) -> Result<Resolved, ModeError> {
+            let model: Model = serde_json::from_value(serde_json::json!({
+                "id": "m", "name": "M", "publisher": "p", "modality": modality,
+                "engine": "llama-cpp", "description_pl": "", "description_en": "",
+                "languages": [], "features": ["tools"], "tags": [],
+                "license": { "name": "MIT", "url": "", "commercial": "yes", "eu_allowed": true, "gated": false },
+                "variants": [{
+                    "id": "v", "label": "Q4", "files": [], "memory_estimate_mb": 100,
+                    "platforms": [], "recommended_backends": []
+                }]
+            }))
+            .unwrap();
+            Ok(Resolved {
+                variant: model.variants[0].clone(),
+                model,
+                files: vec![("model".into(), self.0.clone())],
+            })
+        }
+    }
+
+    struct Quiet;
+    impl crate::service::EngineEvents for Quiet {}
+    impl crate::queue::MediaEvents for Quiet {}
+
+    /// A runner whose chat model is already loaded on a fake engine. The engine
+    /// sends the next event of its answer each time `next` is notified; `asked` gets
+    /// the bodies of the requests.
+    async fn loaded_runner(
+        dir: &std::path::Path,
+        events: &'static [&'static str],
+    ) -> (
+        Arc<ModeRunner>,
+        Arc<tokio::sync::Notify>,
+        Arc<Mutex<Vec<String>>>,
+    ) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let next = Arc::new(tokio::sync::Notify::new());
+        let go = Arc::clone(&next);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&asked);
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 65536];
+                // The head and the body may come apart.
+                let mut request = String::new();
+                while !request.ends_with('}') {
+                    match socket.read(&mut buf).await {
+                        Ok(n) if n > 0 => request.push_str(&String::from_utf8_lossy(&buf[..n])),
+                        _ => break,
+                    }
+                }
+                let body = request.split("\r\n\r\n").nth(1).unwrap_or_default();
+                heard.lock().unwrap().push(body.to_owned());
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+                let _ = socket.write_all(head.as_bytes()).await;
+                for e in events {
+                    go.notified().await;
+                    let _ = socket.write_all(format!("data: {e}\n\n").as_bytes()).await;
+                }
+            }
+        });
+        let db = Arc::new(Db::open(&dir.join("app.db")).unwrap());
+        let queue = JobQueue::new(
+            db.clone(),
+            crate::scheduler::Scheduler::new(),
+            Arc::new(Quiet),
+            dir.to_path_buf(),
+            dir.join("logs"),
+        );
+        let llm = EngineService::new(
+            crate::manifest::EngineManifest::llama_cpp(),
+            db.clone(),
+            reqwest::Client::new(),
+            "windows-x64".into(),
+            dir.join("engines"),
+            &dir.join("logs"),
+            Arc::new(Quiet),
+        );
+        let resolver = Arc::new(OneModel(dir.join("m.gguf")));
+        let runner = ModeRunner::new(db, queue, llm, resolver);
+        let load = runner.load_request(None).unwrap();
+        runner.llm.pretend_loaded(dir, port, &load);
+        (runner, next, asked)
+    }
+
+    /// Asks like the phone does: the answer runs in its own task, followed by the activity.
+    fn ask(
+        runner: &Arc<ModeRunner>,
+        cancel: &CancellationToken,
+    ) -> tokio::task::JoinHandle<Result<(String, String), ModeError>> {
+        use crate::activity::{Slot, Source};
+        let mut tracked =
+            runner
+                .activity()
+                .track(Slot::Chat, Source::Phone(Some("Pixel".into())), None);
+        let (runner, cancel) = (Arc::clone(runner), cancel.clone());
+        tokio::spawn(async move {
+            let params = ChatParams {
+                client_tools: vec![serde_json::json!({ "type": "function" })],
+                ..ChatParams::default()
+            };
+            let question = [ChatMessage::text("user", "hej")];
+            runner
+                .chat_stream(&question, None, &params, &mut tracked, &cancel, &mut |_| {})
+                .await
+        })
+    }
+
+    /// Waits until the requests in flight are in `phases` (with their tokens), by age.
+    async fn until(runner: &ModeRunner, phases: &[(crate::activity::Phase, u64)]) {
+        let now = || {
+            let mut live: Vec<_> = runner.activity().snapshot().live.into_iter().collect();
+            live.sort_by_key(|(id, _)| *id);
+            live.iter()
+                .map(|(_, l)| (l.phase, l.tokens))
+                .collect::<Vec<_>>()
+        };
+        for _ in 0..1000 {
+            if now() == phases {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        panic!("expected {phases:?}, got {:?}", now());
+    }
+
+    #[tokio::test]
+    async fn a_phone_answer_is_followed_to_its_end() {
+        use crate::activity::{Phase, Slot};
+        let dir = tempfile::tempdir().unwrap();
+        let (runner, next, _) = loaded_runner(
+            dir.path(),
+            &[
+                r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#,
+                r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"web_fetch","arguments":"{}"}}]}}]}"#,
+                r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}],"timings":{"predicted_n":7,"predicted_per_second":41.5}}"#,
+                "[DONE]",
+            ],
+        )
+        .await;
+        let cancel = CancellationToken::new();
+
+        // A program holds the model: the phone waits for its turn.
+        let program = runner.chat_upstream(None, &cancel).await.unwrap();
+        let answer = ask(&runner, &cancel);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        until(&runner, &[(Phase::Waiting, 0)]).await;
+        drop(program);
+        until(&runner, &[(Phase::Prompt, 0)]).await;
+        // Reasoning and a tool call are writing too, though the phone gets no text.
+        next.notify_one();
+        until(&runner, &[(Phase::Generating, 1)]).await;
+        next.notify_one();
+        until(&runner, &[(Phase::Generating, 2)]).await;
+        next.notify_one();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        next.notify_one();
+        answer.await.unwrap().unwrap();
+        let now = runner.activity().snapshot();
+        assert!(now.live.is_empty());
+        let last = now.last[&Slot::Chat];
+        assert_eq!(
+            (last.tokens, last.tps),
+            (7, Some(41.5)),
+            "the engine's count"
+        );
+    }
+
+    /// A long answer to the phone stopped at 16k tokens in a window of 32k (ADR 0070).
+    #[tokio::test]
+    async fn a_phone_answer_may_fill_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let (runner, next, asked) = loaded_runner(
+            dir.path(),
+            &[
+                r#"{"choices":[{"delta":{"content":"Cześć"},"finish_reason":"stop"}]}"#,
+                "[DONE]",
+            ],
+        )
+        .await;
+        let question = [ChatMessage::text("user", "hej")];
+        let cancel = CancellationToken::new();
+        let limit = |i: usize| {
+            let body: serde_json::Value = serde_json::from_str(&asked.lock().unwrap()[i]).unwrap();
+            body.get("max_tokens").and_then(|v| v.as_u64())
+        };
+        let go = |next: Arc<tokio::sync::Notify>| {
+            tokio::spawn(async move {
+                loop {
+                    next.notify_one();
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            })
+        };
+        let events = go(next);
+        let free = ChatParams::default();
+        runner
+            .chat_stream(&question, None, &free, &mut (), &cancel, &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(limit(0), None, "only the window ends it");
+        // A limit set by the user still counts.
+        let set = ChatParams {
+            max_tokens: Some(300),
+            ..ChatParams::default()
+        };
+        runner
+            .chat_stream(&question, None, &set, &mut (), &cancel, &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(limit(1), Some(300));
+        // An answer in one piece (automations) keeps its own limit.
+        runner
+            .chat(&question, None, &free, &mut (), &cancel)
+            .await
+            .unwrap();
+        assert!(limit(2).is_some());
+        events.abort();
+    }
+
+    /// The chat on this computer is on the same list, one entry per question to
+    /// the model: a tool round starts a new one.
+    #[tokio::test]
+    async fn the_desktop_chat_is_followed_too() {
+        use crate::activity::{Phase, Slot, Source};
+        use lokalsi_core::chats::{Chats, Role};
+        let dir = tempfile::tempdir().unwrap();
+        let (runner, next, _) = loaded_runner(
+            dir.path(),
+            &[
+                r#"{"choices":[{"delta":{"content":"Cze"}}]}"#,
+                r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"nope","arguments":"{}"}}]}}]}"#,
+                "[DONE]",
+            ],
+        )
+        .await;
+        let chats = Chats::new(&runner.db);
+        let session = chats.create_session("t").unwrap();
+        chats
+            .add_message(session.id, Role::User, "hej", None, MessageStatus::Done)
+            .unwrap();
+        let reply = chats
+            .add_message(
+                session.id,
+                Role::Assistant,
+                "",
+                Some(("m", "v")),
+                MessageStatus::Queued,
+            )
+            .unwrap();
+        let mut load = runner.load_request(None).unwrap();
+        load.ctx_size = Some(load.context(&[]));
+        let params = ChatParams {
+            builtin: crate::builtin::BuiltinTools {
+                artifacts: true,
+                ..Default::default()
+            },
+            ..ChatParams::default()
+        };
+
+        // A program holds the model: the chat waits for its turn.
+        let program = runner
+            .chat_upstream(None, &CancellationToken::new())
+            .await
+            .unwrap();
+        let chat = tokio::spawn(Arc::clone(&runner.llm).run_chat(reply.id, load, params));
+        until(&runner, &[(Phase::Waiting, 0)]).await;
+        let now = runner.activity().snapshot();
+        let live = now.live.values().next().unwrap();
+        assert_eq!(live.source, Source::Desktop);
+        assert_eq!(live.model.as_deref(), Some("m:v"));
+        drop(program);
+        until(&runner, &[(Phase::Prompt, 0)]).await;
+        next.notify_one();
+        until(&runner, &[(Phase::Generating, 1)]).await;
+        next.notify_one();
+        until(&runner, &[(Phase::Generating, 2)]).await;
+        // The tool's result goes back to the model: it reads again.
+        next.notify_one();
+        until(&runner, &[(Phase::Prompt, 0)]).await;
+        assert_eq!(runner.activity().snapshot().last[&Slot::Chat].tokens, 2);
+
+        // The user stops the answer.
+        assert!(runner.llm.cancel_job(reply.id));
+        chat.await.unwrap();
+        until(&runner, &[]).await;
+    }
+
+    #[tokio::test]
+    async fn a_stopped_phone_answer_leaves_nothing_behind() {
+        use crate::activity::Phase;
+        let dir = tempfile::tempdir().unwrap();
+        let (runner, next, _) = loaded_runner(
+            dir.path(),
+            &[r#"{"choices":[{"delta":{"content":"Cze"}}]}"#, "[DONE]"],
+        )
+        .await;
+        // One writes, one waits behind it; the phone stops both.
+        let cancel = CancellationToken::new();
+        let writing = ask(&runner, &cancel);
+        until(&runner, &[(Phase::Prompt, 0)]).await;
+        next.notify_one();
+        until(&runner, &[(Phase::Generating, 1)]).await;
+        let waiting = ask(&runner, &cancel);
+        until(&runner, &[(Phase::Generating, 1), (Phase::Waiting, 0)]).await;
+        cancel.cancel();
+        for stopped in [writing, waiting] {
+            assert_eq!(stopped.await.unwrap().unwrap_err().code, "interrupted");
+        }
+        until(&runner, &[]).await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_phone_answer_leaves_nothing_behind() {
+        use crate::activity::Phase;
+        let dir = tempfile::tempdir().unwrap();
+        // The engine writes one word and dies.
+        let (runner, next, _) = loaded_runner(
+            dir.path(),
+            &[r#"{"choices":[{"delta":{"content":"Cze"}}]}"#],
+        )
+        .await;
+        let failing = ask(&runner, &CancellationToken::new());
+        until(&runner, &[(Phase::Prompt, 0)]).await;
+        next.notify_one();
+        assert_eq!(failing.await.unwrap().unwrap_err().code, "engine_error");
+        until(&runner, &[]).await;
     }
 
     #[test]

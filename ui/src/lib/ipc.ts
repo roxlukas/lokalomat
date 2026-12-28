@@ -971,8 +971,10 @@ export interface BoardModel {
   /** Tokens written in the current answer, counting up. */
   tokens: number;
   tokens_per_second: number | null;
-  /** Name of the key that sent the current request. */
+  /** Name of the key, or of the paired phone, that sent the current request. */
   key: string | null;
+  /** Whom the current answer is for: a program, a paired phone or the chat here (ADR 0072). */
+  client: 'program' | 'phone' | 'desktop' | null;
   /** Requests waiting for this model. */
   waiting: number;
   last_tokens: number | null;

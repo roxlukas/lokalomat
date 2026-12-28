@@ -22,6 +22,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use futures_util::StreamExt;
+use lokalsi_engines::activity::{Activity, LastRun, Live, Source, Tracked};
+pub use lokalsi_engines::activity::{Phase, Slot};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -37,19 +39,6 @@ pub const MAX_BODY: usize = 32 * 1024 * 1024;
 const RATE_LIMIT: u32 = 600;
 /// Requests kept in the "Ostatnie zapytania" list.
 const LOG_SIZE: usize = 200;
-
-/// Which `llama-server` slot a request goes to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Slot {
-    Chat,
-    Decision,
-    /// Not served by `llama-server`: listed by `/v1/models`, used by the media endpoints.
-    Image,
-    Stt,
-    Tts,
-    Music,
-}
 
 /// A model listed by `/v1/models`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -124,6 +113,11 @@ pub trait ServerBackend: Send + Sync + 'static {
     fn loaded(&self) -> Vec<LoadedSlot> {
         Vec::new()
     }
+    /// Where requests in flight are tracked. The app shares one with the phone
+    /// gateway, so the Serwer view shows both (ADR 0072). Asked once, at the start.
+    fn activity(&self) -> Arc<Activity> {
+        Arc::default()
+    }
 }
 
 /// A model in a slot of the server's engine (ADR 0058).
@@ -141,18 +135,6 @@ pub struct LoadedSlot {
     pub ngram: Option<String>,
 }
 
-/// What a request is doing now (ADR 0058).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Phase {
-    /// Waiting for its turn, the engine or the model to load.
-    Waiting,
-    /// The model reads the prompt.
-    Prompt,
-    /// The model writes; `tokens` counts up.
-    Generating,
-}
-
 /// Status of a model on the Serwer view, like LM Studio's (ADR 0058).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -161,6 +143,18 @@ pub enum ModelStatus {
     Ready,
     PromptProcessing,
     Generating,
+}
+
+/// Whom a model answers now (ADR 0072).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Client {
+    /// A program with a key.
+    Program,
+    /// A paired phone.
+    Phone,
+    /// The chat on this computer.
+    Desktop,
 }
 
 /// One card of the Serwer view: a model with what it does now.
@@ -177,51 +171,15 @@ pub struct BoardModel {
     pub tokens: u64,
     /// Speed of the current answer once it writes.
     pub tokens_per_second: Option<f64>,
-    /// Who sent the current request (key name).
+    /// The name of the key or of the phone that sent the current request.
     pub key: Option<String>,
+    /// Whom the current answer is for (ADR 0072).
+    pub client: Option<Client>,
     /// Requests waiting for this model.
     pub waiting: usize,
     /// The last finished answer: tokens and speed.
     pub last_tokens: Option<u64>,
     pub last_tokens_per_second: Option<f64>,
-}
-
-/// A request being answered.
-#[derive(Debug, Clone)]
-struct Live {
-    slot: Slot,
-    key: String,
-    model: Option<String>,
-    phase: Phase,
-    tokens: u64,
-    first_token: Option<Instant>,
-    /// Speed reported by the engine at the end (`timings.predicted_per_second`).
-    engine_tps: Option<f64>,
-}
-
-impl Live {
-    fn tokens_per_second(&self) -> Option<f64> {
-        if let Some(tps) = self.engine_tps {
-            return Some(tps);
-        }
-        let secs = self.first_token?.elapsed().as_secs_f64();
-        // The first token starts the clock: count the ones written after it.
-        (secs >= 0.25 && self.tokens > 1).then(|| (self.tokens - 1) as f64 / secs)
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct LastRun {
-    tokens: u64,
-    tps: Option<f64>,
-}
-
-/// Requests in flight and the last answer of each slot.
-#[derive(Default)]
-struct Activity {
-    next: u64,
-    live: HashMap<u64, Live>,
-    last: HashMap<Slot, LastRun>,
 }
 
 /// Builds the Serwer view's cards from the loaded slots and the requests.
@@ -255,7 +213,16 @@ fn board(
                 status,
                 tokens: busy.map_or(0, |l| l.tokens),
                 tokens_per_second: busy.and_then(Live::tokens_per_second),
-                key: busy.map(|l| l.key.clone()),
+                key: busy.and_then(|l| match &l.source {
+                    Source::Key(name) => Some(name.clone()),
+                    Source::Phone(name) => name.clone(),
+                    Source::Desktop => None,
+                }),
+                client: busy.map(|l| match l.source {
+                    Source::Key(_) => Client::Program,
+                    Source::Phone(_) => Client::Phone,
+                    Source::Desktop => Client::Desktop,
+                }),
                 waiting,
                 last_tokens: last.map(|l| l.tokens),
                 last_tokens_per_second: last.and_then(|l| l.tps),
@@ -280,6 +247,7 @@ fn board(
             tokens: 0,
             tokens_per_second: None,
             key: None,
+            client: None,
             waiting: 1,
             last_tokens: None,
             last_tokens_per_second: None,
@@ -411,7 +379,7 @@ pub struct Shared {
     /// More models, routes and MCP from the Pro edition (ADR 0035).
     pub(crate) extension: Option<Arc<dyn ServerExtension>>,
     /// Requests in flight, for the Serwer view (ADR 0058).
-    activity: Mutex<Activity>,
+    activity: Arc<Activity>,
 }
 
 impl Shared {
@@ -423,90 +391,11 @@ impl Shared {
         log.push_back(entry);
     }
 
-    fn activity(&self) -> std::sync::MutexGuard<'_, Activity> {
-        self.activity.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// Starts tracking a request; dropping the guard ends it.
-    fn track(self: &Arc<Self>, slot: Slot, key: &str, model: Option<String>) -> Tracked {
-        let mut a = self.activity();
-        a.next += 1;
-        let id = a.next;
-        a.live.insert(
-            id,
-            Live {
-                slot,
-                key: key.to_owned(),
-                model,
-                phase: Phase::Waiting,
-                tokens: 0,
-                first_token: None,
-                engine_tps: None,
-            },
-        );
-        Tracked {
-            shared: Arc::clone(self),
-            id,
-        }
-    }
-
     /// The Serwer view's cards (ADR 0058).
     pub fn board(&self) -> Vec<BoardModel> {
         let slots = self.backend.loaded();
-        let a = self.activity();
-        board(slots, &a.live, &a.last)
-    }
-}
-
-/// A tracked request; dropping it records its last answer and forgets it.
-struct Tracked {
-    shared: Arc<Shared>,
-    id: u64,
-}
-
-impl Tracked {
-    fn update(&self, f: impl FnOnce(&mut Live)) {
-        if let Some(l) = self.shared.activity().live.get_mut(&self.id) {
-            f(l);
-        }
-    }
-
-    /// The model reads the prompt.
-    fn prompt(&self) {
-        self.update(|l| l.phase = Phase::Prompt);
-    }
-
-    /// Tokens written so far: `add` more, or `total` when known exactly.
-    fn tokens(&self, add: u64, total: Option<u64>, tps: Option<f64>) {
-        self.update(|l| {
-            let n = total.unwrap_or(l.tokens + add);
-            if n > 0 && l.first_token.is_none() {
-                l.first_token = Some(Instant::now());
-            }
-            if n > 0 {
-                l.phase = Phase::Generating;
-            }
-            l.tokens = n.max(l.tokens);
-            l.engine_tps = tps.or(l.engine_tps);
-        });
-    }
-}
-
-impl Drop for Tracked {
-    fn drop(&mut self) {
-        let mut a = self.shared.activity();
-        if let Some(l) = a.live.remove(&self.id)
-            && l.tokens > 0
-        {
-            let tps = l.tokens_per_second();
-            a.last.insert(
-                l.slot,
-                LastRun {
-                    tokens: l.tokens,
-                    tps,
-                },
-            );
-        }
+        let now = self.activity.snapshot();
+        board(slots, &now.live, &now.last)
     }
 }
 
@@ -526,6 +415,7 @@ impl OpenAiServer {
         let listener = TcpListener::bind((config.bind, config.port)).await?;
         let addr = listener.local_addr()?;
         let shared = Arc::new(Shared {
+            activity: backend.activity(),
             backend,
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
@@ -534,7 +424,6 @@ impl OpenAiServer {
             log: Mutex::new(VecDeque::new()),
             rate: Mutex::new(HashMap::new()),
             extension,
-            activity: Mutex::new(Activity::default()),
         });
         let stop = CancellationToken::new();
         let app = router(Arc::clone(&shared));
@@ -813,7 +702,9 @@ async fn proxy(
         duration_ms: 0,
         stream,
     };
-    let tracked = shared.track(slot, &caller.name, model.clone());
+    let tracked = shared
+        .activity
+        .track(slot, Source::Key(caller.name.clone()), model.clone());
     let cancel = CancellationToken::new();
     // A client that disconnects while the model loads drops this future,
     // and with it the guard that cancels the load.
@@ -1119,7 +1010,7 @@ mod tests {
 
         // The streamed answer's two tokens were counted; nothing is in flight.
         {
-            let a = server.shared.activity();
+            let a = server.shared.activity.snapshot();
             assert!(a.live.is_empty());
             assert_eq!(a.last[&Slot::Chat].tokens, 2);
         }
@@ -1184,13 +1075,10 @@ mod tests {
 
     fn live(slot: Slot, phase: Phase, tokens: u64) -> Live {
         Live {
-            slot,
-            key: "Claude Code".into(),
-            model: None,
             phase,
             tokens,
             first_token: (tokens > 0).then(Instant::now),
-            engine_tps: None,
+            ..Live::new(slot, Source::Key("Claude Code".into()), None)
         }
     }
 
@@ -1228,6 +1116,24 @@ mod tests {
         requests.insert(1, live(Slot::Chat, Phase::Generating, 42));
         let b = board(vec![loaded(Slot::Chat, false)], &requests, &last);
         assert_eq!((b[0].status, b[0].tokens), (ModelStatus::Generating, 42));
+
+        assert_eq!(b[0].client, Some(Client::Program));
+
+        // The phone's answer looks the same and says that it is for the phone,
+        // also while a program waits for the same model (ADR 0072).
+        let mut phone = live(Slot::Chat, Phase::Generating, 7);
+        phone.source = Source::Phone(Some("Pixel 8a".into()));
+        requests.insert(1, phone);
+        let b = board(vec![loaded(Slot::Chat, false)], &requests, &last);
+        assert_eq!((b[0].status, b[0].tokens), (ModelStatus::Generating, 7));
+        assert_eq!((b[0].client, b[0].waiting), (Some(Client::Phone), 1));
+        assert_eq!(b[0].key.as_deref(), Some("Pixel 8a"));
+
+        let mut desktop = live(Slot::Chat, Phase::Prompt, 0);
+        desktop.source = Source::Desktop;
+        requests.insert(1, desktop);
+        let b = board(vec![loaded(Slot::Chat, false)], &requests, &last);
+        assert_eq!((b[0].client, &b[0].key), (Some(Client::Desktop), &None));
 
         // Loading wins; a request whose slot is empty shows its model on the way.
         let b = board(vec![loaded(Slot::Chat, true)], &requests, &last);
