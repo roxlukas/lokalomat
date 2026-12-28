@@ -42,6 +42,8 @@ pub mod error_codes {
     pub const ENGINE_START: &str = "engine_start_failed";
     pub const ENGINE_CRASHED: &str = "engine_crashed";
     pub const MODEL_FILES: &str = "model_files_missing";
+    /// The engine does not know this kind of model (ADR 0069).
+    pub const MODEL_UNSUPPORTED: &str = "model_unsupported";
     pub const ENGINE_ERROR: &str = "engine_error";
     pub const INTERRUPTED: &str = "interrupted";
     /// Prompt (history + tool descriptions) does not fit the context window.
@@ -1181,6 +1183,10 @@ impl EngineService {
                 self.set_state(EngineState::Crashed, Some(m.to_string()));
                 Err((error_codes::MISSING_LIBRARY, m.package))
             }
+            Err(e @ StartError::Unsupported(_)) => {
+                self.set_state(EngineState::Crashed, Some(e.to_string()));
+                Err((error_codes::MODEL_UNSUPPORTED, e.to_string()))
+            }
             Err(e) => {
                 self.set_state(EngineState::Crashed, Some(e.to_string()));
                 Err((error_codes::ENGINE_START, e.to_string()))
@@ -1198,6 +1204,8 @@ impl EngineService {
                 if server.exit_info().is_none()
                     && loaded.model_id == req.model_id
                     && loaded.variant_id == req.variant_id
+                    // Ollama can put a new file under the same name (ADR 0069).
+                    && server.model_path == req.path
                     && loaded.ctx >= ctx
                     && loaded.kv_compact == req.kv_compact
                     && inner.loaded_extras == extras
@@ -1363,14 +1371,13 @@ impl EngineService {
         files
             .into_iter()
             .filter(|f| f.model_id == model_id && f.variant_id == variant_id)
-            .map(|f| PathBuf::from(f.local_path))
-            .find(|p| {
-                let name = p
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                name.ends_with(".gguf") && !name.contains("mmproj") && p.is_file()
+            // The library's name of the file: Ollama's files have none (ADR 0069).
+            .filter(|f| {
+                let name = f.file_path.to_lowercase();
+                name.ends_with(".gguf") && !name.contains("mmproj")
             })
+            .map(|f| PathBuf::from(f.local_path))
+            .find(|p| p.is_file())
     }
 
     /// GPU memory `req` needs with the Inspector's arguments: the estimate
@@ -2999,7 +3006,7 @@ mod tests {
         };
         {
             let mut inner = s.lock();
-            inner.server = Some(RunningServer::listening(port));
+            inner.server = Some(RunningServer::listening(port, req.path.clone()));
             inner.loaded = Some(LoadedModel {
                 model_id: "m".into(),
                 variant_id: "v".into(),
@@ -3010,6 +3017,13 @@ mod tests {
                 kv_compact: false,
             });
         }
+        // The loaded model stays, unless its file was replaced (ADR 0069).
+        let replaced = LoadRequest {
+            path: dir.path().join("newer.gguf"),
+            ..req.clone()
+        };
+        assert!(!s.needs_load(&req, DEFAULT_CTX));
+        assert!(s.needs_load(&replaced, DEFAULT_CTX));
         let chats = Chats::new(&s.db);
         let session = chats.create_session("t").unwrap();
         chats

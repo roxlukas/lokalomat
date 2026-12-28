@@ -18,6 +18,8 @@ const KNOWN_ERRORS = [
   'no_model',
   'engine_start_failed',
   'engine_missing_library',
+  'model_unsupported',
+  'external_missing',
   'empty',
   'mcp_invalid',
   'mcp_connect',

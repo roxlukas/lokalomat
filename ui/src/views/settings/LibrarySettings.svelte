@@ -6,7 +6,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import { getLocale, t } from '../../lib/i18n/index.svelte';
-  import { inTauri, ipc, type AppSettings } from '../../lib/ipc';
+  import { EXTERNAL_NAMES, inTauri, ipc, type AppSettings, type ExternalSource } from '../../lib/ipc';
   import { settings } from '../../lib/settings.svelte';
   import { hardware, models } from '../../lib/stores.svelte';
   import { formatMb } from '../../lib/format';
@@ -45,6 +45,22 @@
     await report(async () => {
       settings.apply(await ipc.setDataDir(dir));
     }, t('settings.data.changed'));
+  }
+
+  const EXTERNAL_DIRS = { ollama: 'ollama_models_dir', lm_studio: 'lmstudio_models_dir' } as const;
+
+  async function changeExternal(patch: Partial<AppSettings>) {
+    await change(patch);
+    await models.syncExternal();
+  }
+
+  async function pickExternal(source: ExternalSource) {
+    const dir = await openDialog({
+      directory: true,
+      multiple: false,
+      title: t('settings.external.pickTitle', { app: EXTERNAL_NAMES[source] }),
+    });
+    if (typeof dir === 'string') await changeExternal({ [EXTERNAL_DIRS[source]]: dir });
   }
 
   async function saveToken(e: SubmitEvent) {
@@ -89,6 +105,44 @@
       <button type="button" class="btn" onclick={rerunWizard}>{t('settings.data.rerunWizard')}</button>
     </div>
     <p class="muted small">{t('settings.data.note')}</p>
+  {/if}
+</section>
+
+<section aria-labelledby="s-ext">
+  <h2 id="s-ext">{t('settings.external.title')}</h2>
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={settings.value.external_models}
+      onchange={(e) => changeExternal({ external_models: e.currentTarget.checked })}
+    />
+    <span>{t('settings.external.use')}<span class="muted small">{t('settings.external.useHint')}</span></span>
+  </label>
+  {#if settings.value.expert && settings.value.external_models}
+    {#each ['ollama', 'lm_studio'] as const as source (source)}
+      {@const chosen = settings.value[EXTERNAL_DIRS[source]]}
+      {@const found = models.external?.sources.find((s) => s.source === source)?.folders ?? []}
+      <div class="field" role="group" aria-label={EXTERNAL_NAMES[source]}>
+        <strong class="small">{t('settings.external.folder', { app: EXTERNAL_NAMES[source] })}</strong>
+        {#each found as folder (folder)}
+          <code>{folder}</code>
+        {:else}
+          <span class="muted small">{chosen ? t('settings.external.missing', { folder: chosen }) : t('settings.external.notFound')}</span>
+        {/each}
+        {#if inTauri}
+          <div class="actions">
+            <button type="button" class="btn" onclick={() => pickExternal(source)}>
+              <FolderSearch size={16} aria-hidden="true" />{t('settings.data.change')}
+            </button>
+            {#if chosen}
+              <button type="button" class="btn" onclick={() => changeExternal({ [EXTERNAL_DIRS[source]]: null })}>
+                {t('settings.external.auto')}
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/each}
   {/if}
 </section>
 

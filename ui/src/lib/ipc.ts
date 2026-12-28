@@ -45,6 +45,11 @@ export interface AppSettings {
   send_key: SendKey;
   /** Seasonal decoration on the edge of the message box (ADR 0065). */
   seasonal_effects: boolean;
+  /** Use the models of Ollama and LM Studio on this computer (ADR 0069). */
+  external_models: boolean;
+  /** Their model folders; null = found automatically. */
+  ollama_models_dir: string | null;
+  lmstudio_models_dir: string | null;
 }
 
 /** What the chat does when the conversation no longer fits the context window (ADR 0044). */
@@ -321,7 +326,37 @@ export interface ModelView {
   default_variant: string | null;
   /** AI Transformation benchmark scores (1–5), when the model was tested. */
   scores: ModelScores | null;
+  /** Set for a model of Ollama or LM Studio (ADR 0069). */
+  external?: ExternalInfo | null;
 }
+
+/** Another program whose models Lubito uses from where they are (ADR 0069). */
+export type ExternalSource = 'ollama' | 'lm_studio';
+export type ExternalProblem = 'format' | 'incomplete' | 'unsupported' | 'no_template' | 'unreadable';
+
+export interface ExternalInfo {
+  source: ExternalSource;
+  /** Why the model cannot be used; null when it can. */
+  problem: ExternalProblem | null;
+}
+
+export interface ExternalStatus {
+  source: ExternalSource;
+  folders: string[];
+  models: number;
+  /** Models that do not chat, left out of the list. */
+  skipped: number;
+  hidden: number;
+  /** The folder is there, but this user may not read it. */
+  denied: boolean;
+}
+
+export interface ExternalReport {
+  changed: boolean;
+  sources: ExternalStatus[];
+}
+
+export const EXTERNAL_NAMES: Record<ExternalSource, string> = { ollama: 'Ollama', lm_studio: 'LM Studio' };
 
 export interface CategoryScore {
   avg: number;
@@ -1015,6 +1050,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   update_check: true,
   send_key: 'ctrl_enter',
   seasonal_effects: true,
+  external_models: true,
+  ollama_models_dir: null,
+  lmstudio_models_dir: null,
 };
 
 export const inTauri: boolean = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -1082,6 +1120,8 @@ export const ipc = {
   addCustomModelFile: (path: string) => call<ModelView>('add_custom_model_file', { path }),
   addCustomModelHf: (repo: string, path: string) => call<EnqueueOutcome>('add_custom_model_hf', { repo, path }),
   removeCustomModel: (id: string) => call<void>('remove_custom_model', { id }),
+  syncExternalModels: () => call<ExternalReport>('sync_external_models'),
+  showExternalModels: () => call<void>('show_external_models'),
   listDownloads: () => call<DownloadItem[]>('list_downloads'),
   pauseDownload: (id: number) => call<void>('pause_download', { id }),
   resumeDownload: (id: number) => call<void>('resume_download', { id }),
@@ -1170,6 +1210,7 @@ export const EVENTS = {
   downloadsChanged: 'downloads://changed',
   downloadsProgress: 'downloads://progress',
   modelInstalled: 'models://installed',
+  externalChanged: 'models://external',
   hardwareUpdated: 'hardware://updated',
   benchmarkUpdated: 'benchmark://updated',
   enginesChanged: 'engines://changed',

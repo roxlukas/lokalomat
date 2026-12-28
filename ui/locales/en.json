@@ -351,6 +351,16 @@
       "note": "Models already downloaded stay in the old place.",
       "changed": "Data folder changed."
     },
+    "external": {
+      "title": "Models from Ollama and LM Studio",
+      "use": "Use models from these apps",
+      "useHint": "Lubito only reads them. It copies and deletes nothing.",
+      "folder": "{app} models folder",
+      "notFound": "Not found",
+      "missing": "There is no folder {folder}",
+      "auto": "Find automatically",
+      "pickTitle": "Choose the {app} models folder"
+    },
     "hardware": {
       "title": "Hardware and memory",
       "refresh": "Detect again",
@@ -496,6 +506,7 @@
     },
     "tabs": {
       "catalog": "Catalogue",
+      "external": "From other apps",
       "custom": "Custom models"
     },
     "noDataDir": "Choose a folder for models.",
@@ -560,6 +571,29 @@
       "added": "Added: {name}",
       "fileFilter": "GGUF models"
     },
+    "external": {
+      "description": "Models from Ollama and LM Studio. They work in Lubito without downloading again.",
+      "program": "App",
+      "refresh": "Check again",
+      "hide": "Hide in Lubito",
+      "hideModel": "Hide {name} in Lubito",
+      "hiddenDone": "Hidden: {name}. The files stay where they are.",
+      "hidden": "hidden: {count}",
+      "showHidden": "Show hidden",
+      "stays": "The files belong to {app}. Lubito never changes or deletes them.",
+      "denied": {
+        "ollama": "Lubito can't read Ollama's models. Run in a terminal: sudo usermod -aG ollama $USER",
+        "lm_studio": "Lubito can't read the LM Studio folder.",
+        "ollamaThen": "Then log in again."
+      },
+      "problem": {
+        "format": "Lubito does not support this format.",
+        "incomplete": "Some files are missing. Download the model again in {app}.",
+        "unsupported": "This model only works in {app}.",
+        "no_template": "The file has no chat settings, so it only works in {app}.",
+        "unreadable": "The model file could not be read."
+      }
+    },
     "sort": {
       "label": "Sort by",
       "default": "Catalogue order",
@@ -600,6 +634,8 @@
     "model_not_installed": "The chosen model is not downloaded: {needed}",
     "engine_start_failed": "Could not start the engine.",
     "engine_missing_library": "A system component is missing. Run in a terminal: sudo apt install {package}",
+    "model_unsupported": "Lubito can't run this model. Choose another one.",
+    "external_missing": "This model is no longer in Ollama or LM Studio. Choose another one.",
     "empty": "Type a prompt.",
     "mcp_invalid": "Fill in the form fields correctly.",
     "mcp_connect": "Could not connect to the server.",
@@ -801,6 +837,7 @@
       "engine_missing_library": "A system component is missing. Run in a terminal: sudo apt install {package}",
       "engine_crashed": "Something interrupted the answer. Send the message again.",
       "model_files_missing": "The model file is missing. Download it again.",
+      "model_unsupported": "Lubito can't run this model. Choose another one.",
       "engine_error": "An error occurred. Details are in the logs.",
       "answer_cut": "The answer did not fit. Ask for a shorter one or split the task into parts.",
       "context_full": "The chat and tools don't fit in the model's memory. Turn off some tools.",
@@ -896,6 +933,7 @@
       "engine_missing_library": "A system component is missing. Run in a terminal: sudo apt install {package}",
       "engine_crashed": "The engine stopped. Details are in the logs.",
       "model_files_missing": "A model file is missing. Download it again.",
+      "model_unsupported": "Lubito can't run this model. Choose another one.",
       "engine_error": "Something went wrong. Details are in the logs.",
       "interrupted": "The job was interrupted.",
       "engine_unavailable": "This mode does not work on this computer yet.",

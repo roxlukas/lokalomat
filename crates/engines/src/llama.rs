@@ -32,6 +32,9 @@ pub enum StartError {
     Cancelled,
     #[error(transparent)]
     MissingLibrary(crate::syslibs::MissingLibrary),
+    /// The engine reads the file, but does not know this kind of model (ADR 0069).
+    #[error("the engine does not support this model: {0}")]
+    Unsupported(String),
 }
 
 #[derive(Debug, Clone)]
@@ -212,13 +215,14 @@ impl RunningServer {
         &self.token
     }
 
-    /// A server that is already listening on `port`, without a process (tests).
+    /// A server that is already listening on `port` with the model in
+    /// `model_path`, without a process (tests).
     #[cfg(test)]
-    pub(crate) fn listening(port: u16) -> Self {
+    pub(crate) fn listening(port: u16, model_path: PathBuf) -> Self {
         RunningServer {
             port,
             token: "secret".into(),
-            model_path: PathBuf::new(),
+            model_path,
             started: Instant::now(),
             kill: None,
             exit: watch::channel(None).1,
@@ -377,6 +381,9 @@ pub async fn start(
             if let Some(missing) = crate::syslibs::detect(&tail) {
                 return Err(StartError::MissingLibrary(missing));
             }
+            if let Some(reason) = unsupported_model(&log_tail(&config.log_file, 60)) {
+                return Err(StartError::Unsupported(reason));
+            }
             return Err(StartError::Exited(
                 last_error_line(&tail).unwrap_or_else(|| format!("exit code {:?}", info.code)),
             ));
@@ -411,6 +418,23 @@ pub async fn start(
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+}
+
+/// The line in which llama.cpp says that it does not know the model or its
+/// parts. Running out of memory and damaged files are different problems.
+fn unsupported_model(log: &str) -> Option<String> {
+    const SIGNS: &[&str] = &[
+        "unknown model architecture",
+        "error loading model hyperparameters",
+        "error loading model vocabulary",
+        "wrong number of tensors",
+        "check_tensor_dims",
+        "missing tensor",
+        "unknown pre-tokenizer type",
+    ];
+    log.lines()
+        .find(|l| l.contains("error loading model") && SIGNS.iter().any(|s| l.contains(s)))
+        .map(|l| l.trim().chars().take(300).collect())
 }
 
 fn last_error_line(tail: &str) -> Option<String> {
@@ -1243,6 +1267,27 @@ mod tests {
             last_error_line(tail).unwrap(),
             "llama_model_load: error loading model: invalid magic"
         );
+    }
+
+    #[test]
+    fn tells_unsupported_models_from_other_failures() {
+        // Lines of llama-server b13563 for models made for Ollama's own engine.
+        for line in [
+            "0.00.382.712 E llama_model_load: error loading model: unknown model architecture: 'glm4moelite'",
+            "0.01.021.807 E llama_model_load: error loading model: done_getting_tensors: wrong number of tensors; expected 1014, got 658",
+            "0.00.806.472 E llama_model_load: error loading model: error loading model hyperparameters: key not found in model: qwen3vl.rope.dimension_sections",
+            "0.00.630.168 E llama_model_load: error loading model: check_tensor_dims: tensor 'token_embd_norm.weight' not found",
+        ] {
+            let log = format!("load: ok\n{line}\nmain: exiting due to model loading error");
+            assert_eq!(unsupported_model(&log).as_deref(), Some(line));
+        }
+        for line in [
+            "llama_model_load: error loading model: unable to allocate CUDA0 buffer",
+            "llama_model_load: error loading model: invalid magic",
+            "main: error loading model",
+        ] {
+            assert_eq!(unsupported_model(line), None, "{line}");
+        }
     }
 
     #[test]

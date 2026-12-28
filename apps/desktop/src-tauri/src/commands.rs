@@ -43,6 +43,7 @@ pub fn get_settings(state: State<'_, AppState>) -> SettingsView {
 #[tauri::command]
 pub fn update_settings(
     settings: AppSettings,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<SettingsView> {
     tracing::debug!(command = "update_settings", ?settings);
@@ -60,7 +61,8 @@ pub fn update_settings(
     }
     logging::set_log_prompts(settings.log_prompts);
     state.scheduler.set_keep_llm(settings.keep_llm_loaded);
-    *state.settings() = settings;
+    let old = std::mem::replace(&mut *state.settings(), settings.clone());
+    crate::external::on_settings(&app, &old, &settings);
     crate::models::apply_download_settings(&state);
     crate::models::apply_hardware(&state);
     Ok(settings_view(&state))

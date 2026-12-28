@@ -459,6 +459,12 @@ pub fn server_err(e: ModeError) -> crate::openai::OaError {
             &e.code,
             "The model is not ready yet. Try again in a moment.",
         ),
+        "model_unsupported" => OaError::new(
+            400,
+            "invalid_request_error",
+            &e.code,
+            "The engine cannot run this model. Choose another one.",
+        ),
         "interrupted" => OaError::new(499, "api_error", "cancelled", "Cancelled."),
         "decision_invalid" => OaError::new(
             400,

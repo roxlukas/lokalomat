@@ -1,5 +1,6 @@
 <script lang="ts">
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import EyeOff from '@lucide/svelte/icons/eye-off';
   import Download from '@lucide/svelte/icons/download';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Star from '@lucide/svelte/icons/star';
@@ -7,7 +8,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { getLocale, t } from '../i18n/index.svelte';
-  import { inTauri, ipc, type BudgetKind, type ModelView, type VariantView } from '../ipc';
+  import { EXTERNAL_NAMES, inTauri, ipc, type BudgetKind, type ModelView, type VariantView } from '../ipc';
   import { formatBytes, formatMb, formatPercent } from '../format';
   import { primaryVariant, scoreFor, type SortKey } from '../modelFilters';
   import { downloads, models } from '../stores.svelte';
@@ -36,6 +37,13 @@
   let confirming = $state<string | null>(null);
   let busy = $state(false);
   let primary = $derived(primaryVariant(model));
+  /** The program the model belongs to (ADR 0069): its files stay as they are. */
+  let app = $derived(model.external ? EXTERNAL_NAMES[model.external.source] : '');
+  let problem = $derived(model.external?.problem ?? null);
+  let meta = $derived(
+    // The label has the quantisation and the program: "Q4_K_M · Ollama".
+    model.external ? [primary?.label ?? app, model.publisher].filter(Boolean).join(' · ') : model.publisher || t('models.custom.source.disk'),
+  );
   let description = $derived(getLocale() === 'en' ? model.description_en : model.description_pl);
   let conditions = $derived(getLocale() === 'en' ? model.license.conditions_en : model.license.conditions_pl);
   let score = $derived(scoreFor(model, sortKey));
@@ -90,6 +98,13 @@
       onMessage(t('models.removed', { name: `${model.name} ${v.label}` }), 'ok');
     });
 
+  const hide = () =>
+    run(async () => {
+      await ipc.removeCustomModel(model.id);
+      onMessage(t('models.external.hiddenDone', { name: model.name }), 'ok');
+      void models.syncExternal();
+    });
+
   const makeDefault = (v: VariantView) => run(() => ipc.setDefaultModel(model.id, v.id));
 
   async function openLicense() {
@@ -99,6 +114,19 @@
     else window.open(url, '_blank', 'noopener');
   }
 </script>
+
+{#snippet hideButton()}
+  <button
+    type="button"
+    class="icon-btn"
+    disabled={busy}
+    aria-label={t('models.external.hideModel', { name: model.name })}
+    title={t('models.external.hide')}
+    onclick={hide}
+  >
+    <EyeOff size={16} aria-hidden="true" />
+  </button>
+{/snippet}
 
 {#snippet actions(v: VariantView)}
   {#if v.state === 'installed'}
@@ -120,7 +148,9 @@
         <Star size={14} aria-hidden="true" />{t('models.row.setDefault')}
       </button>
     {/if}
-    {#if confirming === v.id}
+    {#if model.external}
+      {@render hideButton()}
+    {:else if confirming === v.id}
       <button type="button" class="btn small btn-danger" disabled={busy} onclick={() => remove(v)}>
         {t('models.row.confirmDelete')}
       </button>
@@ -136,6 +166,8 @@
         <Trash2 size={16} aria-hidden="true" />
       </button>
     {/if}
+  {:else if model.external}
+    {@render hideButton()}
   {:else if v.state === 'partial'}
     <span class="chip chip-warn">{t('models.row.partial')}</span>
     <button
@@ -179,8 +211,9 @@
     <button type="button" class="toggle" aria-expanded={open} aria-controls={panelId} onclick={() => (open = !open)}>
       <ChevronDown size={16} aria-hidden="true" class="chev" />
       <span class="title">
-        <span class="name">{model.name}</span>
-        <span class="meta">{model.publisher || t('models.custom.source.disk')} · {t(`modality.${model.modality}`)}</span>
+        <span class="name" title={model.name}>{model.name}</span>
+        <span class="meta">{meta}{#if !model.external} · {t(`modality.${model.modality}`)}{/if}</span>
+        {#if problem}<span class="problem">{t(`models.external.problem.${problem}`, { app })}</span>{/if}
       </span>
       {#if sortKey !== 'default'}
         {#if score !== null}
@@ -191,10 +224,12 @@
       {/if}
     </button>
     <span class="cell fit">
-      <SpeedBadge speed={primary?.speed} fit={primary?.fit ?? null} kind={budgetKind} showValue={settings.value.expert} />
+      {#if !problem}
+        <SpeedBadge speed={primary?.speed} fit={primary?.fit ?? null} kind={budgetKind} showValue={settings.value.expert} />
+      {/if}
     </span>
     <span class="cell size">{primary ? formatBytes(primary.size, getLocale()) : ''}</span>
-    <span class="cell lic"><LicenseBadge license={model.license} /></span>
+    <span class="cell lic">{#if !model.external}<LicenseBadge license={model.license} />{/if}</span>
     <span class="cell act">
       {#if primary}{@render actions(primary)}{/if}
     </span>
@@ -203,6 +238,7 @@
   {#if open}
     <div class="details" id={panelId}>
       {#if description}<p class="desc">{description}</p>{/if}
+      {#if model.external}<p class="muted small">{t('models.external.stays', { app })}</p>{/if}
       {#if model.custom}<p class="muted small">{t('models.custom.license')}</p>{/if}
 
       <dl class="facts">
@@ -246,7 +282,7 @@
         {/if}
       </dl>
 
-      {#if settings.value.expert}
+      {#if settings.value.expert && !problem}
       <table class="variants">
         <caption class="sr-only">{t('models.details.variants', { name: model.name })}</caption>
         <thead>
@@ -344,6 +380,11 @@
 
   .meta,
   .small {
+    font-size: var(--text-s);
+  }
+
+  .problem {
+    color: var(--warn);
     font-size: var(--text-s);
   }
 

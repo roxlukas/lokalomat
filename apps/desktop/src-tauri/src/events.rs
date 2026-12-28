@@ -11,6 +11,8 @@ use tauri::{AppHandle, Emitter};
 pub const DOWNLOADS_CHANGED: &str = "downloads://changed";
 pub const DOWNLOADS_PROGRESS: &str = "downloads://progress";
 pub const MODEL_INSTALLED: &str = "models://installed";
+/// Models of Ollama or LM Studio appeared, changed or went away (ADR 0069).
+pub const EXTERNAL_CHANGED: &str = "models://external";
 pub const HARDWARE_UPDATED: &str = "hardware://updated";
 pub const BENCHMARK_UPDATED: &str = "benchmark://updated";
 pub const ENGINES_CHANGED: &str = "engines://changed";

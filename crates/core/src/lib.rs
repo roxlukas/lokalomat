@@ -14,6 +14,7 @@ pub mod devices;
 pub mod diagnostics;
 pub mod downloads;
 pub mod edition;
+pub mod external;
 pub mod gguf;
 pub mod hf;
 pub mod jobs;

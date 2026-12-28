@@ -5,6 +5,7 @@ pub mod commands;
 mod decision;
 pub mod events;
 pub mod ext;
+mod external;
 pub mod jobs;
 pub mod models;
 mod network;
@@ -135,6 +136,8 @@ fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         models::add_custom_model_file,
         models::add_custom_model_hf,
         models::remove_custom_model,
+        external::sync_external_models,
+        external::show_external_models,
         models::list_downloads,
         models::pause_download,
         models::resume_download,
@@ -380,7 +383,8 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
             tauri::async_runtime::spawn(async move { models::load_benchmark(&handle).await });
             let state = app.state::<AppState>();
             models::apply_hardware(&state);
-            if chat::has_chat_model(&state) {
+            external::spawn_sync(app.handle());
+            if chat::needs_chat_engine(&state) {
                 chat::ensure_chat_engine(app.handle());
             }
             // A decision model also needs llama.cpp (its second slot).

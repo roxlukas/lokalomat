@@ -16,6 +16,8 @@ import type {
   HardwareView,
   MemoryBudget,
   ModelParams,
+  ExternalInfo,
+  ExternalReport,
   ModelView,
   ParamPreset,
   SpeedReport,
@@ -176,6 +178,70 @@ function models(): ModelView[] {
   }));
 }
 
+const mockHidden = new Set<string>();
+
+/** Models as if Ollama and LM Studio were installed too (ADR 0069). */
+const EXTERNAL_MOCKS: [string, string, string, number, ExternalInfo][] = [
+  ['qwen3:8b', '', 'Q4_K_M · Ollama', 5.2, { source: 'ollama', problem: null }],
+  ['gemma3:27b', '', 'Q4_K_M · Ollama', 17, { source: 'ollama', problem: 'unsupported' }],
+  ['Qwen3-4B-Instruct-2507-Q4_K_M', 'lmstudio-community', 'Q4_K_M · LM Studio', 2.5, { source: 'lm_studio', problem: null }],
+  ['Qwen3-VL-8B-MLX-4bit', 'lmstudio-community', 'LM Studio', 5.8, { source: 'lm_studio', problem: 'format' }],
+];
+
+function allExternal(): ModelView[] {
+  const budget = hardware.budget!;
+  return EXTERNAL_MOCKS.map(([name, publisher, label, gb, external], i) => {
+    const mb = Math.round(gb * 1200);
+    const usable = external.problem === null;
+    return {
+      id: `ext-mock-${i}`,
+      name,
+      publisher,
+      modality: 'llm',
+      engine: 'llama-cpp',
+      description_pl: '',
+      description_en: '',
+      languages: [],
+      features: ['chat'],
+      license: { name: '', url: '', commercial: 'conditions', eu_allowed: true, gated: false },
+      tags: [],
+      custom: true,
+      default_variant: null,
+      scores: null,
+      external,
+      variants: [
+        {
+          id: 'file',
+          label,
+          recommended: true,
+          size: gb * GB,
+          memory_estimate_mb: mb,
+          files: 1,
+          fit: fitFor(mb, budget),
+          speed: speedFor(fitFor(mb, budget), 'llm'),
+          supported_here: true,
+          state: usable ? 'installed' : 'not_installed',
+          downloaded: usable ? gb * GB : 0,
+        },
+      ],
+    } satisfies ModelView;
+  });
+}
+
+const externalModels = () => allExternal().filter((m) => !mockHidden.has(m.id));
+
+function externalReport(): ExternalReport {
+  const status = (source: ExternalInfo['source'], folder: string) => {
+    const own = allExternal().filter((m) => m.external?.source === source);
+    const hidden = own.filter((m) => mockHidden.has(m.id)).length;
+    return { source, folders: [folder], models: own.length, skipped: 1, hidden, denied: false };
+  };
+  return {
+    changed: false,
+    sources: [status('ollama', 'C:\\Users\\you\\.ollama\\models'), status('lm_studio', 'C:\\Users\\you\\.lmstudio\\models')],
+  };
+}
+
 function starterPack(): StarterPick[] {
   const picks: StarterPick[] = [];
   for (const modality of ['llm', 'image', 'stt', 'tts'] as const) {
@@ -234,7 +300,15 @@ export async function mockCall(command: string, args?: Record<string, unknown>):
     case 'get_storage_options':
       return storage;
     case 'list_models':
-      return models();
+      return [...models(), ...externalModels()];
+    case 'sync_external_models':
+      return externalReport();
+    case 'show_external_models':
+      mockHidden.clear();
+      return null;
+    case 'remove_custom_model':
+      mockHidden.add(String(args?.id));
+      return null;
     case 'get_starter_pack':
       return starterPack();
     case 'list_downloads':

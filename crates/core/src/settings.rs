@@ -88,6 +88,11 @@ pub struct AppSettings {
     pub send_key: SendKey,
     /// Seasonal decoration on the edge of the message box (ADR 0065).
     pub seasonal_effects: bool,
+    /// Use the models of Ollama and LM Studio on this computer (ADR 0069).
+    pub external_models: bool,
+    /// Their model folders when they are not found by themselves (Expert).
+    pub ollama_models_dir: Option<PathBuf>,
+    pub lmstudio_models_dir: Option<PathBuf>,
 }
 
 impl Default for AppSettings {
@@ -113,6 +118,9 @@ impl Default for AppSettings {
             update_check: true,
             send_key: SendKey::default(),
             seasonal_effects: true,
+            external_models: true,
+            ollama_models_dir: None,
+            lmstudio_models_dir: None,
         }
     }
 }
@@ -197,6 +205,9 @@ mod tests {
             update_check: false,
             send_key: SendKey::Enter,
             seasonal_effects: false,
+            external_models: false,
+            ollama_models_dir: Some("D:/AI/models".into()),
+            lmstudio_models_dir: None,
         };
         save(&path, &s).unwrap();
         assert_eq!(load(&path).settings, s);

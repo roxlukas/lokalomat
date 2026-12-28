@@ -260,6 +260,7 @@ const JOB_ERRORS = [
   'engine_start_failed',
   'engine_crashed',
   'model_files_missing',
+  'model_unsupported',
   'engine_unavailable',
   'out_of_memory',
   'no_result',

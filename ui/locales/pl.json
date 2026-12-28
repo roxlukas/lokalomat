@@ -351,6 +351,16 @@
       "note": "Już pobrane modele zostaną w starym miejscu.",
       "changed": "Folder danych zmieniony."
     },
+    "external": {
+      "title": "Modele z Ollamy i LM Studio",
+      "use": "Używaj modeli z tych programów",
+      "useHint": "Lubito tylko je odczytuje. Niczego nie kopiuje ani nie usuwa.",
+      "folder": "Folder modeli {app}",
+      "notFound": "Nie znaleziono",
+      "missing": "Nie ma folderu {folder}",
+      "auto": "Znajdź automatycznie",
+      "pickTitle": "Wybierz folder z modelami {app}"
+    },
     "hardware": {
       "title": "Sprzęt i pamięć",
       "refresh": "Wykryj ponownie",
@@ -496,6 +506,7 @@
     },
     "tabs": {
       "catalog": "Katalog",
+      "external": "Z innych programów",
       "custom": "Własne modele"
     },
     "noDataDir": "Wybierz folder na modele.",
@@ -560,6 +571,29 @@
       "added": "Dodano: {name}",
       "fileFilter": "Modele GGUF"
     },
+    "external": {
+      "description": "Modele z Ollamy i LM Studio. Działają w Lubito bez ponownego pobierania.",
+      "program": "Program",
+      "refresh": "Sprawdź ponownie",
+      "hide": "Ukryj w Lubito",
+      "hideModel": "Ukryj {name} w Lubito",
+      "hiddenDone": "Ukryto: {name}. Pliki zostały na miejscu.",
+      "hidden": "ukryte: {count}",
+      "showHidden": "Pokaż ukryte",
+      "stays": "Pliki należą do programu {app}. Lubito ich nie zmienia ani nie usuwa.",
+      "denied": {
+        "ollama": "Lubito nie ma dostępu do modeli Ollamy. Wpisz w terminalu: sudo usermod -aG ollama $USER",
+        "lm_studio": "Lubito nie może odczytać folderu LM Studio.",
+        "ollamaThen": "Potem zaloguj się ponownie."
+      },
+      "problem": {
+        "format": "Lubito nie obsługuje tego formatu.",
+        "incomplete": "Brakuje części plików. Pobierz model ponownie w programie {app}.",
+        "unsupported": "Ten model działa tylko w programie {app}.",
+        "no_template": "Plik nie ma ustawień czatu, więc działa tylko w programie {app}.",
+        "unreadable": "Nie udało się odczytać pliku modelu."
+      }
+    },
     "sort": {
       "label": "Sortuj wg",
       "default": "Kolejność katalogu",
@@ -600,6 +634,8 @@
     "model_not_installed": "Wybrany model nie jest pobrany: {needed}",
     "engine_start_failed": "Nie udało się uruchomić silnika.",
     "engine_missing_library": "Brakuje składnika systemu. Wpisz w terminalu: sudo apt install {package}",
+    "model_unsupported": "Lubito nie potrafi uruchomić tego modelu. Wybierz inny.",
+    "external_missing": "Tego modelu nie ma już w Ollamie ani LM Studio. Wybierz inny.",
     "empty": "Wpisz polecenie.",
     "mcp_invalid": "Uzupełnij poprawnie pola formularza.",
     "mcp_connect": "Nie udało się połączyć z serwerem.",
@@ -801,6 +837,7 @@
       "engine_missing_library": "Brakuje składnika systemu. Wpisz w terminalu: sudo apt install {package}",
       "engine_crashed": "Coś przerwało odpowiedź. Wyślij wiadomość jeszcze raz.",
       "model_files_missing": "Brakuje pliku modelu. Pobierz go ponownie.",
+      "model_unsupported": "Lubito nie potrafi uruchomić tego modelu. Wybierz inny.",
       "engine_error": "Wystąpił błąd. Szczegóły są w logach.",
       "answer_cut": "Zabrakło miejsca na całą odpowiedź. Poproś o krótszą albo podziel zadanie na części.",
       "context_full": "Rozmowa i narzędzia nie mieszczą się w pamięci modelu. Wyłącz część narzędzi.",
@@ -896,6 +933,7 @@
       "engine_missing_library": "Brakuje składnika systemu. Wpisz w terminalu: sudo apt install {package}",
       "engine_crashed": "Silnik przerwał pracę. Szczegóły są w logach.",
       "model_files_missing": "Brakuje pliku modelu. Pobierz go ponownie.",
+      "model_unsupported": "Lubito nie potrafi uruchomić tego modelu. Wybierz inny.",
       "engine_error": "Wystąpił błąd. Szczegóły są w logach.",
       "interrupted": "Zadanie przerwano.",
       "engine_unavailable": "Ten tryb nie działa jeszcze na tym komputerze.",
