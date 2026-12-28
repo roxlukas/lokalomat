@@ -6,6 +6,7 @@ import {
   onEvent,
   type BenchmarkMeta,
   type DownloadItem,
+  type ExternalReport,
   type HardwareView,
   type ModelView,
   type Progress,
@@ -38,13 +39,19 @@ class HardwareStore {
   }
 }
 
+/** Shortest time between two checks of the other programs on window focus. */
+const EXTERNAL_RECHECK_MS = 30_000;
+
 class ModelsStore {
   list = $state<ModelView[]>([]);
   /** AI Transformation benchmark; `null` while loading or when the site did not respond. */
   bench = $state<BenchmarkMeta | null>(null);
   loaded = $state(false);
   error = $state('');
+  /** What was found in Ollama and LM Studio (ADR 0069); `null` until checked. */
+  external = $state<ExternalReport | null>(null);
   private pending: ReturnType<typeof setTimeout> | null = null;
+  private externalAt = 0;
 
   async loadBenchmark(): Promise<void> {
     this.bench = await ipc.getBenchmarkMeta().catch(() => null);
@@ -59,6 +66,22 @@ class ModelsStore {
     } finally {
       this.loaded = true;
     }
+  }
+
+  /** Looks for models added or removed in Ollama and LM Studio. A changed list
+   * arrives with the `externalChanged` event. */
+  async syncExternal(): Promise<void> {
+    this.externalAt = Date.now();
+    try {
+      this.external = await ipc.syncExternalModels();
+    } catch (e) {
+      logToApp('warn', `external models check failed: ${errorMessage(e)}`);
+    }
+  }
+
+  /** The user comes back to the window, maybe from Ollama or LM Studio. */
+  onFocus(): void {
+    if (Date.now() - this.externalAt > EXTERNAL_RECHECK_MS) void this.syncExternal();
   }
 
   /** Coalesces bursts of backend events into one reload. */
@@ -76,6 +99,7 @@ class ModelsStore {
 
   async listen(): Promise<void> {
     await onEvent(EVENTS.modelInstalled, () => this.reloadSoon());
+    await onEvent(EVENTS.externalChanged, () => this.reloadSoon());
     await onEvent(EVENTS.downloadsChanged, () => this.reloadSoon());
     await onEvent<BenchmarkMeta>(EVENTS.benchmarkUpdated, (meta) => {
       this.bench = meta;
@@ -136,4 +160,6 @@ export const downloads = new DownloadsStore();
 export async function initStores(): Promise<void> {
   await Promise.all([hardware.listen(), models.listen(), downloads.listen()]);
   await Promise.all([hardware.load(), models.load(), models.loadBenchmark(), downloads.load()]);
+  void models.syncExternal();
+  window.addEventListener('focus', () => models.onFocus());
 }

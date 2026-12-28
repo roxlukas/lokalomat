@@ -14,6 +14,7 @@ use crate::catalog::{
 };
 use crate::db::{CustomModelRow, Db, DbError, FileSource, InstalledFile, now_secs};
 use crate::downloads::{DownloadError, DownloadManager, DownloadStatus, PlannedFile, VariantPlan};
+use crate::external;
 use crate::hf;
 
 pub const CUSTOM_PREFIX: &str = "custom-";
@@ -35,6 +36,8 @@ pub enum LibraryError {
     NoDataDir,
     #[error("not a GGUF file: {0}")]
     NotGguf(String),
+    #[error("`{0}` belongs to another program and cannot be downloaded")]
+    External(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -100,6 +103,16 @@ pub struct ModelView {
     pub default_variant: Option<String>,
     /// AI Transformation benchmark scores, when the model was tested.
     pub scores: Option<crate::benchmark::ModelScores>,
+    /// Set for a model of Ollama or LM Studio (ADR 0069).
+    #[serde(default)]
+    pub external: Option<ExternalInfo>,
+}
+
+/// The program a model belongs to, and why it cannot be used, if it cannot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalInfo {
+    pub source: external::Source,
+    pub problem: Option<external::Problem>,
 }
 
 impl ModelView {
@@ -118,7 +131,7 @@ impl<'a> Library<'a> {
         Library { catalog, db }
     }
 
-    /// Catalog plus custom models.
+    /// Catalog, custom models, then the models of Ollama and LM Studio (ADR 0069).
     pub fn all_models(&self) -> Result<Vec<(Model, bool)>, LibraryError> {
         let mut out: Vec<(Model, bool)> = self
             .catalog
@@ -129,6 +142,9 @@ impl<'a> Library<'a> {
             .collect();
         for row in self.db.custom_models()? {
             out.push((custom_model(&row), true));
+        }
+        for m in external::models(self.db)? {
+            out.push((m.model, true));
         }
         Ok(out)
     }
@@ -149,6 +165,16 @@ impl<'a> Library<'a> {
         let installed = self.db.installed_files()?;
         let defaults = self.db.default_models()?;
         let platform = platform_key();
+        let externals: HashMap<String, ExternalInfo> = external::models(self.db)?
+            .into_iter()
+            .map(|m| {
+                let info = ExternalInfo {
+                    source: m.source,
+                    problem: m.problem,
+                };
+                (m.model.id, info)
+            })
+            .collect();
 
         let mut by_variant: HashMap<(&str, &str), Vec<&InstalledFile>> = HashMap::new();
         for f in &installed {
@@ -216,6 +242,7 @@ impl<'a> Library<'a> {
                 .collect();
             let scores = benchmark.and_then(|b| b.scores_for(&model));
             views.push(ModelView {
+                external: externals.get(&model.id).copied(),
                 model,
                 custom,
                 variants,
@@ -233,6 +260,9 @@ impl<'a> Library<'a> {
         variant_id: &str,
         data_dir: &Path,
     ) -> Result<VariantPlan, LibraryError> {
+        if external::is_external(model_id) {
+            return Err(LibraryError::External(model_id.into()));
+        }
         let (model, _) = self.find(model_id)?;
         let variant = model
             .variant(variant_id)
@@ -260,7 +290,8 @@ impl<'a> Library<'a> {
     }
 
     /// Removes an installed variant. Only files the app downloaded into
-    /// `data_dir` are deleted; HF-cache and user files are left alone.
+    /// `data_dir` are deleted; HF-cache and user files are left alone. A model
+    /// of another program is only hidden (ADR 0069).
     pub fn delete_variant(
         &self,
         downloads: &DownloadManager,
@@ -268,6 +299,9 @@ impl<'a> Library<'a> {
         variant_id: &str,
         data_dir: Option<&Path>,
     ) -> Result<(), LibraryError> {
+        if external::is_external(model_id) {
+            return Ok(external::hide(self.db, model_id)?);
+        }
         downloads.cancel_variant(model_id, variant_id)?;
         let files = self.db.installed_files_for(model_id, variant_id)?;
         let root = data_dir.map(models_dir);
@@ -448,7 +482,7 @@ fn variant_state(
     }
 }
 
-fn custom_model(row: &CustomModelRow) -> Model {
+pub(crate) fn custom_model(row: &CustomModelRow) -> Model {
     let size = row.size;
     Model {
         id: row.id.clone(),
@@ -499,6 +533,11 @@ fn custom_model(row: &CustomModelRow) -> Model {
 }
 
 fn custom_id(stem: &str, unique: &str) -> String {
+    slug_id(CUSTOM_PREFIX, stem, unique)
+}
+
+/// `<prefix><name as a slug>-<hash of unique>`.
+pub(crate) fn slug_id(prefix: &str, stem: &str, unique: &str) -> String {
     let slug: String = stem
         .chars()
         .map(|c| {
@@ -518,7 +557,7 @@ fn custom_id(stem: &str, unique: &str) -> String {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
     format!(
-        "{CUSTOM_PREFIX}{}-{:06x}",
+        "{prefix}{}-{:06x}",
         &slug[..slug.len().min(48)],
         hash & 0xff_ffff
     )

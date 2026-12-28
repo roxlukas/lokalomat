@@ -17,6 +17,7 @@ use lokalsi_api_gateway::server::{
 };
 use lokalsi_api_gateway::tls;
 use lokalsi_core::db::Db;
+use lokalsi_core::jobs::JobStatus;
 
 #[derive(Clone, Copy)]
 enum Script {
@@ -24,6 +25,8 @@ enum Script {
     Pieces,
     /// Thinks first, then answers.
     Thinks,
+    /// Starts the engine and loads the model first (ADR 0071).
+    Loads,
     /// Fails before the first piece.
     FailEarly,
     /// Fails after two pieces.
@@ -98,6 +101,13 @@ impl Backend for Fake {
                     sink(ChatPiece::Thinking);
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     sink(ChatPiece::Text("Odpowiedź".into()));
+                    Ok("Fake".into())
+                }
+                Script::Loads => {
+                    sink(ChatPiece::Status(JobStatus::Preparing));
+                    sink(ChatPiece::Status(JobStatus::LoadingModel));
+                    sink(ChatPiece::Status(JobStatus::Running));
+                    sink(ChatPiece::Text("Gotowe".into()));
                     Ok("Fake".into())
                 }
                 Script::Tools => {
@@ -223,7 +233,7 @@ async fn stream(conn: &Connection) -> (Vec<String>, Result<(), ClientError>) {
         .into_iter()
         .filter_map(|c| match c {
             ChatChunk::Text(t) => Some(t),
-            ChatChunk::Thinking | ChatChunk::ToolCall { .. } => None,
+            _ => None,
         })
         .collect();
     (text, result)
@@ -299,6 +309,22 @@ async fn the_phone_hears_that_the_model_thinks_before_the_answer() {
     assert_eq!(
         chunks,
         [ChatChunk::Thinking, ChatChunk::Text("Odpowiedź".into())]
+    );
+}
+
+#[tokio::test]
+async fn the_phone_hears_what_the_computer_does_before_the_answer() {
+    let (_gateway, conn, _) = paired(Script::Loads).await;
+    let (chunks, result) = stream_chunks(&conn).await;
+    result.unwrap();
+    assert_eq!(
+        chunks,
+        [
+            ChatChunk::Status("preparing".into()),
+            ChatChunk::Status("loading_model".into()),
+            ChatChunk::Status("running".into()),
+            ChatChunk::Text("Gotowe".into()),
+        ]
     );
 }
 

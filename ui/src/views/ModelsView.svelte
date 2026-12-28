@@ -3,13 +3,16 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import FilePlus from '@lucide/svelte/icons/file-plus';
   import CloudDownload from '@lucide/svelte/icons/cloud-download';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import { onMount } from 'svelte';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import { t } from '../lib/i18n/index.svelte';
-  import { EXPERT_MODALITIES, inTauri, ipc, MODALITIES } from '../lib/ipc';
+  import { EXPERT_MODALITIES, EXTERNAL_NAMES, inTauri, ipc, MODALITIES, type ExternalSource } from '../lib/ipc';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import {
     activeFilterCount,
     DEFAULT_FILTERS,
+    filterExternal,
     filterModels,
     isSortKey,
     parseHfReference,
@@ -24,14 +27,31 @@
   import { readLocal, writeLocal } from '../lib/storage';
   import ModelRow from '../lib/components/ModelRow.svelte';
 
-  type Tab = 'catalog' | 'custom';
+  type Tab = 'catalog' | 'external' | 'custom';
   const TAB_KEY = 'lokalsi.models-tab';
   const SORT_KEY = 'lokalsi.models-sort';
 
   let storedTab = $state<Tab>(readLocal<Tab>(TAB_KEY, 'catalog'));
   let expert = $derived(settings.value.expert);
   // Custom GGUF models are an Expert feature (PRD §15).
-  let tab = $derived<Tab>(expert ? storedTab : 'catalog');
+  // Models of Ollama and LM Studio (ADR 0069) show up when there are any.
+  let external = $derived(models.list.filter((m) => m.external));
+  let sources = $derived(models.external?.sources ?? []);
+  let hiddenCount = $derived(sources.reduce((n, s) => n + s.hidden, 0));
+  let denied = $derived(sources.filter((s) => s.denied));
+  let tabs = $derived<Tab[]>([
+    'catalog',
+    ...(external.length || hiddenCount || denied.length ? (['external'] as const) : []),
+    ...(expert ? (['custom'] as const) : []),
+  ]);
+  let tab = $derived<Tab>(tabs.includes(storedTab) ? storedTab : 'catalog');
+  let externalSource = $state<ExternalSource | 'all'>('all');
+  let externalQuery = $state('');
+  let checking = $state(false);
+  let externalSources = $derived((['ollama', 'lm_studio'] as const).filter((s) => external.some((m) => m.external?.source === s)));
+  let shownExternal = $derived(
+    filterExternal(external, externalSources.includes(externalSource as ExternalSource) ? externalSource : 'all', externalQuery),
+  );
   let filters = $state<ModelFilters>({ ...DEFAULT_FILTERS, modality: router.takeModelsModality() ?? 'all' });
   let message = $state<{ text: string; kind: 'ok' | 'error' | 'info' } | null>(null);
   let hfRepo = $state('');
@@ -46,7 +66,7 @@
   let modalities = $derived(
     MODALITIES.filter((m) => (expert || !EXPERT_MODALITIES.includes(m)) && models.list.some((x) => x.modality === m)),
   );
-  let custom = $derived(models.list.filter((m) => m.custom));
+  let custom = $derived(models.list.filter((m) => m.custom && !m.external));
   let storedSort = readLocal<string>(SORT_KEY, 'default');
   let chosenSort = $state<SortKey>(isSortKey(storedSort) ? storedSort : 'default');
   let bench = $derived(models.bench);
@@ -74,9 +94,28 @@
   function onTabKey(e: KeyboardEvent) {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
-      const next: Tab = tab === 'catalog' ? 'custom' : 'catalog';
+      const step = e.key === 'ArrowRight' ? 1 : tabs.length - 1;
+      const next = tabs[(tabs.indexOf(tab) + step) % tabs.length]!;
       setTab(next);
       document.getElementById(`tab-${next}`)?.focus();
+    }
+  }
+
+  onMount(() => void models.syncExternal());
+
+  async function checkExternal() {
+    checking = true;
+    await models.syncExternal();
+    await models.load();
+    checking = false;
+  }
+
+  async function showHidden() {
+    try {
+      await ipc.showExternalModels();
+      await checkExternal();
+    } catch (e) {
+      notify(describeError(e), 'error');
     }
   }
 
@@ -132,9 +171,9 @@
 <div class="view">
   <header class="top">
     <h1>{t('views.models.title')}</h1>
-    {#if expert}
+    {#if tabs.length > 1}
     <div class="tabs" role="tablist" aria-label={t('views.models.title')}>
-      {#each ['catalog', 'custom'] as const as id (id)}
+      {#each tabs as id (id)}
         <button
           type="button"
           role="tab"
@@ -146,14 +185,14 @@
           onclick={() => setTab(id)}
           onkeydown={onTabKey}
         >
-          {t(`models.tabs.${id}`)}{#if id === 'custom' && custom.length}<span class="count">{custom.length}</span>{/if}
+          {t(`models.tabs.${id}`)}{#if id === 'external' && external.length}<span class="count">{external.length}</span>{/if}{#if id === 'custom' && custom.length}<span class="count">{custom.length}</span>{/if}
         </button>
       {/each}
     </div>
     {/if}
   </header>
 
-  {#if !hasDataDir}
+  {#if !hasDataDir && tab !== 'external'}
     <div class="note note-warn banner">
       <span>{t('models.noDataDir')}</span>
       <button type="button" class="btn" onclick={() => router.go('settings')}>
@@ -239,6 +278,49 @@
         <div class="list">
           {#each visible as model (model.id)}
             <ModelRow {model} {budgetKind} {hasDataDir} {sortKey} onMessage={notify} />
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {:else if tab === 'external'}
+    <div id="panel-external" role="tabpanel" aria-labelledby="tab-external" class="panel">
+      <p class="muted">{t('models.external.description')}</p>
+      {#each denied as s (s.source)}
+        <p class="note note-warn">{t(`models.external.denied.${s.source}`)}{#if s.source === 'ollama'} {t('models.external.denied.ollamaThen')}{/if}</p>
+      {/each}
+      <div class="toolbar">
+        <label class="search">
+          <Search size={16} aria-hidden="true" />
+          <span class="sr-only">{t('models.search')}</span>
+          <input type="search" placeholder={t('models.search')} bind:value={externalQuery} />
+        </label>
+        {#if externalSources.length > 1}
+          <div class="chips" role="group" aria-label={t('models.external.program')}>
+            {@render chip(t('models.filters.all'), externalSource === 'all', () => (externalSource = 'all'))}
+            {#each externalSources as s (s)}
+              {@render chip(EXTERNAL_NAMES[s], externalSource === s, () => (externalSource = externalSource === s ? 'all' : s))}
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="listhead">
+        <p class="muted small" aria-live="polite">
+          {t('models.count', { count: shownExternal.length, total: external.length })}
+          {#if hiddenCount}
+            · {t('models.external.hidden', { count: hiddenCount })}
+            <button type="button" class="reset" onclick={showHidden}>{t('models.external.showHidden')}</button>
+          {/if}
+        </p>
+        <button type="button" class="btn" onclick={checkExternal} disabled={checking}>
+          <RefreshCw size={14} aria-hidden="true" />{t('models.external.refresh')}
+        </button>
+      </div>
+      {#if shownExternal.length === 0}
+        <p class="empty">{t('models.empty')}</p>
+      {:else}
+        <div class="list">
+          {#each shownExternal as model (model.id)}
+            <ModelRow {model} {budgetKind} {hasDataDir} onMessage={notify} />
           {/each}
         </div>
       {/if}

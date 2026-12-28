@@ -1,4 +1,4 @@
-import { SPEED_RANK, type Fit, type Modality, type ModelView, type Speed, type VariantView } from './ipc';
+import { SPEED_RANK, type ExternalSource, type Fit, type Modality, type ModelView, type Speed, type VariantView } from './ipc';
 
 export interface ModelFilters {
   query: string;
@@ -185,6 +185,16 @@ export function scoreFor(model: ModelView, key: SortKey): number | null {
 
 /** Highest score first; models without a score keep their order at the end.
  * `default`: catalogue order, installed models always on top. */
+/** Models of other programs (ADR 0069): by program and words in the name or author. */
+export function filterExternal(list: ModelView[], source: ExternalSource | 'all', query: string): ModelView[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((m) => {
+    if (!m.external || (source !== 'all' && m.external.source !== source)) return false;
+    const text = `${m.name} ${m.publisher}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
 export function sortModels(list: ModelView[], key: SortKey): ModelView[] {
   if (key === 'default') return [...list.filter(isInstalled), ...list.filter((m) => !isInstalled(m))];
   return list

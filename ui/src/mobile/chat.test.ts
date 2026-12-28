@@ -107,6 +107,38 @@ describe('streamed chat with the computer', () => {
     expect(pieces).toEqual(['Sprawdzam. ', 'Gotowe']);
   });
 
+  it('says what the computer does before the answer', async () => {
+    const { chatWithTools } = await load();
+    const seen: string[] = [];
+    const done = chatWithTools([], null, () => undefined, () => undefined, null, (s) => seen.push(s));
+    channel?.onmessage({ event: 'status', status: 'preparing' });
+    channel?.onmessage({ event: 'status', status: 'loading_model' });
+    channel?.onmessage({ event: 'done' });
+    await done;
+    expect(seen).toEqual(['preparing', 'loading_model']);
+  });
+
+  it('does not ask again when the answer is stopped while a tool runs', async () => {
+    const { chatWithTools } = await load();
+    const stop = new AbortController();
+    const results: unknown[] = [];
+    const done = chatWithTools([], null, () => undefined, () => undefined, {
+      tools: [{}],
+      signal: stop.signal,
+      run: async () => {
+        stop.abort();
+        return { error: 'stopped' };
+      },
+      onResult: (call, r) => results.push([call.id, r]),
+    });
+    channel?.onmessage({ event: 'tool_call', id: 'c1', name: 'image_create', arguments: '{}' });
+    channel?.onmessage({ event: 'tool_call', id: 'c2', name: 'image_create', arguments: '{}' });
+    channel?.onmessage({ event: 'done' });
+    await expect(done).resolves.toEqual({ cancelled: true });
+    expect(invoked).toHaveLength(1);
+    expect(results).toEqual([['c1', { error: 'stopped' }]]);
+  });
+
   it('keeps the text of an answer that ran out of room and says so', async () => {
     const { chatWithTools } = await load();
     const { describe: message } = await import('./api');

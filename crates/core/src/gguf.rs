@@ -13,10 +13,15 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Seek};
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 /// Longest key or string value we accept (guards against corrupt files).
 const MAX_STRING: u64 = 16 * 1024 * 1024;
 /// Most key/value pairs we accept.
 const MAX_KV: u64 = 1_000_000;
+
+/// Headers run to several MB (the vocabulary): fewer, larger reads.
+const HEADER_BUFFER: usize = 256 * 1024;
 
 const T_U8: u32 = 0;
 const T_I8: u32 = 1;
@@ -366,7 +371,12 @@ fn kv_layout_bytes(values: &HashMap<&'static str, Num>) -> Option<u64> {
 /// Reader positioned at the first key/value pair and the number of pairs;
 /// `None` for GGUF v1.
 fn open_kv(path: &Path) -> io::Result<Option<(BufReader<File>, u64)>> {
-    let mut r = BufReader::new(File::open(path)?);
+    Ok(open_header(path)?.map(|(r, _, kv_count)| (r, kv_count)))
+}
+
+/// Like [`open_kv`], with the number of tensors: `(reader, tensors, pairs)`.
+fn open_header(path: &Path) -> io::Result<Option<(BufReader<File>, u64, u64)>> {
+    let mut r = BufReader::with_capacity(HEADER_BUFFER, File::open(path)?);
     let mut magic = [0u8; 4];
     r.read_exact(&mut magic)?;
     if &magic != b"GGUF" {
@@ -376,12 +386,98 @@ fn open_kv(path: &Path) -> io::Result<Option<(BufReader<File>, u64)>> {
     if version < 2 {
         return Ok(None);
     }
-    let _tensors = u64_le(&mut r)?;
+    let tensors = u64_le(&mut r)?;
     let kv_count = u64_le(&mut r)?;
     if kv_count > MAX_KV {
         return Err(bad("too many metadata entries"));
     }
-    Ok(Some((r, kv_count)))
+    Ok(Some((r, tensors, kv_count)))
+}
+
+/// What a GGUF file is and whether llama.cpp can chat with it (ADR 0069).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Summary {
+    /// `general.architecture`, e.g. `qwen3`; `clip` is a vision projector.
+    pub arch: String,
+    /// `general.type`: `model`, `mmproj`, `adapter`, …; empty when not given.
+    pub kind: String,
+    /// `general.file_type`: the llama.cpp number of the quantisation.
+    pub file_type: Option<u32>,
+    /// `general.size_label`, e.g. `35B-A3B`.
+    pub size_label: Option<String>,
+    pub chat_template: bool,
+    /// The chat template can offer tools to the model.
+    pub tools: bool,
+    /// Turns text into vectors (`<arch>.pooling_type`), it does not chat.
+    pub pooling: bool,
+    /// A mixture of experts (`<arch>.expert_count`).
+    pub experts: bool,
+    /// Vision, audio or MTP tensors inside the model file. Ollama packs its own
+    /// models like this; llama.cpp wants a separate projector and refuses them.
+    pub packed: bool,
+    /// Holds the n-gram embedding table (`per_layer_token_embd`, ADR 0058).
+    pub ngram_table: bool,
+    /// A projector for images (`clip.has_vision_encoder`).
+    pub sees_images: bool,
+}
+
+/// Tensor name prefixes of the parts Ollama packs into a model file.
+const PACKED_PREFIXES: &[&str] = &["v.", "mm.", "a.", "s.", "mtp."];
+/// Most tensors and dimensions we accept.
+const MAX_TENSORS: u64 = 1_000_000;
+const MAX_DIMS: u32 = 8;
+
+/// Reads the whole header (metadata and tensor names) of the file in `path`.
+/// Errors for files that are not GGUF, are corrupt, or use GGUF v1.
+pub fn summary(path: &Path) -> io::Result<Summary> {
+    let (mut r, tensors, kv_count) = open_header(path)?.ok_or_else(|| bad("GGUF v1"))?;
+    if tensors > MAX_TENSORS {
+        return Err(bad("too many tensors"));
+    }
+    let mut out = Summary::default();
+    let (mut vision, mut audio) = (None, false);
+    for _ in 0..kv_count {
+        let key = string(&mut r)?;
+        let t = u32_le(&mut r)?;
+        match (key.as_str(), t) {
+            ("general.architecture", T_STRING) => out.arch = string(&mut r)?,
+            ("general.type", T_STRING) => out.kind = string(&mut r)?,
+            ("general.size_label", T_STRING) => out.size_label = Some(string(&mut r)?),
+            ("general.file_type", _) if is_integer(t) => {
+                out.file_type = scalar(&mut r, t)?.and_then(|n| u32::try_from(n).ok());
+            }
+            ("tokenizer.chat_template", T_STRING) => {
+                let template = string(&mut r)?;
+                out.chat_template = !template.trim().is_empty();
+                out.tools = template.contains("tools");
+            }
+            ("clip.has_vision_encoder", T_BOOL) => vision = scalar(&mut r, t)?.map(|n| n != 0),
+            ("clip.has_audio_encoder", T_BOOL) => audio = scalar(&mut r, t)? == Some(1),
+            (k, _) if is_integer(t) && k.ends_with(".pooling_type") => {
+                out.pooling |= scalar(&mut r, t)?.is_some_and(|n| n != 0);
+            }
+            (k, _) if is_integer(t) && k.ends_with(".expert_count") => {
+                out.experts |= scalar(&mut r, t)?.is_some_and(|n| n != 0);
+            }
+            _ => skip(&mut r, t)?,
+        }
+    }
+    let projector = out.arch == "clip";
+    // Older projectors do not say what they are for: they are all for images.
+    out.sees_images = projector && vision.unwrap_or(!audio);
+    for _ in 0..tensors {
+        let name = string(&mut r)?;
+        let dims = u32_le(&mut r)?;
+        if dims > MAX_DIMS {
+            return Err(bad("too many dimensions"));
+        }
+        // Dimensions (u64 each), type (u32) and offset (u64).
+        r.seek_relative(i64::from(dims) * 8 + 12)?;
+        out.packed |= !projector && PACKED_PREFIXES.iter().any(|p| name.starts_with(p));
+        out.ngram_table |= name == "per_layer_token_embd.weight";
+    }
+    Ok(out)
 }
 
 /// Integer `<general.architecture><suffix>` of the model in `path`.
@@ -412,9 +508,139 @@ fn arch_value(path: &Path, suffix: &str) -> io::Result<Option<u32>> {
     Ok(None)
 }
 
+/// Small GGUF files for tests of this crate.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::*;
+
+    pub enum Value<'a> {
+        Text(&'a str),
+        U32(u32),
+        Bool(bool),
+    }
+
+    fn text(out: &mut Vec<u8>, s: &str) {
+        out.extend((s.len() as u64).to_le_bytes());
+        out.extend(s.as_bytes());
+    }
+
+    /// A GGUF v3 header with these metadata pairs and empty tensors.
+    pub fn gguf(pairs: &[(&str, Value)], tensors: &[&str]) -> Vec<u8> {
+        let mut b = b"GGUF".to_vec();
+        b.extend(3u32.to_le_bytes());
+        b.extend((tensors.len() as u64).to_le_bytes());
+        b.extend((pairs.len() as u64).to_le_bytes());
+        for (key, value) in pairs {
+            text(&mut b, key);
+            match value {
+                Value::Text(v) => {
+                    b.extend(T_STRING.to_le_bytes());
+                    text(&mut b, v);
+                }
+                Value::U32(v) => {
+                    b.extend(T_U32.to_le_bytes());
+                    b.extend(v.to_le_bytes());
+                }
+                Value::Bool(v) => {
+                    b.extend(T_BOOL.to_le_bytes());
+                    b.push(u8::from(*v));
+                }
+            }
+        }
+        for name in tensors {
+            text(&mut b, name);
+            b.extend(2u32.to_le_bytes());
+            b.extend([0u8; 16]);
+            b.extend(0u32.to_le_bytes());
+            b.extend(0u64.to_le_bytes());
+        }
+        b
+    }
+
+    /// A chat model of `arch` with a chat template that knows tools.
+    pub fn chat_model(arch: &str) -> Vec<u8> {
+        gguf(
+            &[
+                ("general.architecture", Value::Text(arch)),
+                ("general.type", Value::Text("model")),
+                ("general.size_label", Value::Text("4B")),
+                ("general.file_type", Value::U32(15)),
+                (
+                    "tokenizer.chat_template",
+                    Value::Text("{% if tools %}{{ tools }}{% endif %}"),
+                ),
+            ],
+            &["token_embd.weight", "blk.0.attn_q.weight"],
+        )
+    }
+
+    /// A projector for images.
+    pub fn projector() -> Vec<u8> {
+        gguf(
+            &[
+                ("general.architecture", Value::Text("clip")),
+                ("general.type", Value::Text("mmproj")),
+                ("clip.has_vision_encoder", Value::Bool(true)),
+            ],
+            &["v.patch_embd.weight", "mm.0.weight"],
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_tells_what_a_file_is() {
+        use super::fixture::{Value, chat_model, gguf, projector};
+
+        let (_d, p) = write(&chat_model("qwen3"));
+        let s = summary(&p).unwrap();
+        assert_eq!((s.arch.as_str(), s.file_type), ("qwen3", Some(15)));
+        assert_eq!(s.size_label.as_deref(), Some("4B"));
+        assert!(s.chat_template && s.tools);
+        assert!(!s.packed && !s.pooling && !s.experts && !s.sees_images);
+
+        let (_d, p) = write(&projector());
+        let s = summary(&p).unwrap();
+        assert!(s.sees_images && !s.packed, "{s:?}");
+
+        let (_d, p) = write(&gguf(
+            &[
+                ("general.architecture", Value::Text("clip")),
+                ("clip.has_audio_encoder", Value::Bool(true)),
+            ],
+            &["a.blk.0.weight"],
+        ));
+        assert!(!summary(&p).unwrap().sees_images, "audio only");
+
+        let (_d, p) = write(&gguf(
+            &[
+                ("general.architecture", Value::Text("qwen3")),
+                ("qwen3.pooling_type", Value::U32(3)),
+                ("qwen3.expert_count", Value::U32(8)),
+            ],
+            &[
+                "blk.0.weight",
+                "v.blk.0.weight",
+                "per_layer_token_embd.weight",
+            ],
+        ));
+        let s = summary(&p).unwrap();
+        assert!(s.pooling && s.experts && s.packed && s.ngram_table);
+        assert!(!s.chat_template);
+    }
+
+    #[test]
+    fn summary_rejects_broken_files() {
+        let (_d, p) = write(b"not a model at all, just some text");
+        assert!(summary(&p).is_err());
+        let mut cut = super::fixture::chat_model("llama");
+        cut.truncate(cut.len() - 30);
+        let (_d, p) = write(&cut);
+        assert!(summary(&p).is_err());
+    }
 
     fn s(out: &mut Vec<u8>, text: &str) {
         out.extend((text.len() as u64).to_le_bytes());

@@ -255,6 +255,24 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
     "#,
+    // Models of Ollama and LM Studio used where they are (ADR 0069): what the
+    // last scan found, the file headers it read, and the models the user hid
+    r#"
+    CREATE TABLE external_models (
+        id TEXT PRIMARY KEY,
+        position INTEGER NOT NULL,
+        entry TEXT NOT NULL
+    );
+    CREATE TABLE external_headers (
+        path TEXT PRIMARY KEY,
+        size INTEGER NOT NULL,
+        modified INTEGER NOT NULL,
+        summary TEXT NOT NULL
+    );
+    CREATE TABLE external_hidden (
+        id TEXT PRIMARY KEY
+    );
+    "#,
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -292,6 +310,8 @@ pub enum FileSource {
     HfCache,
     /// A file the user pointed at on disk (never deleted by the app).
     UserFile,
+    /// A file of Ollama or LM Studio (ADR 0069; never changed by the app).
+    External,
 }
 
 impl FileSource {
@@ -300,6 +320,7 @@ impl FileSource {
             FileSource::Download => "download",
             FileSource::HfCache => "hf_cache",
             FileSource::UserFile => "user_file",
+            FileSource::External => "external",
         }
     }
 
@@ -307,6 +328,7 @@ impl FileSource {
         match s {
             "hf_cache" => FileSource::HfCache,
             "user_file" => FileSource::UserFile,
+            "external" => FileSource::External,
             _ => FileSource::Download,
         }
     }

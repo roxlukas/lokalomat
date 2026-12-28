@@ -60,8 +60,11 @@ class ToolBridge(private val channel: Channel) {
     private fun error(message: String) = JSONObject().put("error", message).toString()
 
     private companion object {
-        /** Long enough for a page download; a stuck page never blocks the model for good. */
-        const val TIMEOUT_S = 90L
+        /**
+         * Long enough for a picture made on the computer (ADR 0071); a stuck page never
+         * blocks the model for good, and stopping the answer releases the call at once.
+         */
+        const val TIMEOUT_S = 900L
     }
 }
 

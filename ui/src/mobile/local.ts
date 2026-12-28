@@ -6,6 +6,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { inApp, type MobileError, type Turn } from './api';
 import { imagesToSend, readImage } from './images';
 import { plainTurns } from '../lib/artifacts/artifacts';
+import type { ToolCall } from './chat';
 import { runTool, toolSpecs, type ToolContext, type ToolName } from './tools';
 import { AUTO_PHONE_PARAMS, toWire, type ModelFacts, type PhoneParams } from './localParams';
 
@@ -70,8 +71,9 @@ export interface Bench {
 export interface AnswerTools {
   names: ToolName[];
   context: ToolContext;
-  /** A tool started (e.g. "web_fetch": the page shows "Czytam stronę…"). */
-  onCall?: (name: string) => void;
+  /** A tool started: its pill shows (ADR 0071). */
+  onCall?: (call: ToolCall) => void;
+  onResult?: (call: ToolCall, result: Record<string, unknown>) => void;
   /** Added after the system prompt, e.g. the text of the document to edit. */
   note?: string;
   /** More tool descriptions (the computer's MCP tools, ADR 0051); `context.other` runs them. */
@@ -80,15 +82,16 @@ export interface AnswerTools {
 
 /**
  * The tools the model gets: the documents unless the Inspector turned them off, the web
- * only when the globe button is on. With a JSON schema none: a forced format and a tool
+ * only when the globe button is on, pictures only with the picture button (ADR 0071). With a JSON schema none: a forced format and a tool
  * call do not mix. None for the first question of a shared item either (ADR 0054): its
  * summary shows in the chat, never as a document.
  */
-export function chooseTools(params: PhoneParams, web: boolean, shared = false): ToolName[] {
+export function chooseTools(params: PhoneParams, web: boolean, shared = false, image = false): ToolName[] {
   if (shared || params.json_schema?.trim()) return [];
   const names: ToolName[] = [];
   if (params.artifacts !== false) names.push('artifact_create', 'artifact_edit');
   if (web) names.push('web_fetch');
+  if (image) names.push('image_create');
   return names;
 }
 
@@ -106,7 +109,7 @@ export interface AnswerStats {
 type GenerateEvent =
   | { token: string }
   | { thought: true }
-  | { toolCall: { id: string; name: string; arguments: string } }
+  | { toolCall: ToolCall }
   | ({ done: true } & AnswerStats)
   | { cancelled: true }
   | { error: string };
@@ -219,9 +222,12 @@ export const local = {
         else if ('thought' in m) onThinking();
         else if ('toolCall' in m) {
           const call = m.toolCall;
-          tools?.onCall?.(call.name);
+          tools?.onCall?.(call);
           const run = tools ? runTool(call.name, call.arguments, tools.context) : Promise.resolve({ error: 'no tools' });
-          void run.then((result) => plugin('tool_result', { id: call.id, result: JSON.stringify(result) })).catch(() => undefined);
+          void run.then((result) => {
+            tools?.onResult?.(call, result);
+            return plugin('tool_result', { id: call.id, result: JSON.stringify(result) });
+          }).catch(() => undefined);
         }
         else if ('done' in m) resolve({ cancelled: false, stats: m });
         else if ('cancelled' in m) resolve({ cancelled: true });

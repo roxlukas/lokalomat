@@ -6,6 +6,7 @@ use std::sync::Arc;
 use lokalsi_core::catalog::Modality;
 use lokalsi_core::chat_images::ImageStore;
 use lokalsi_core::chats::{Chats, Message, MessageStatus, Role, Session, title_from};
+use lokalsi_core::external::is_external;
 use lokalsi_core::library::Library;
 use lokalsi_core::model_params::{ModelParams, ModelParamsError, ModelSettings, Preset};
 use lokalsi_engines::llama::{self, ChatParams};
@@ -231,7 +232,27 @@ pub fn get_chat_image(file: String, state: State<'_, AppState>) -> Res<String> {
 
 /// Chooses the model for a chat: the requested one, the default chat model,
 /// or the first installed chat model.
+///
+/// Another program may have removed its model a moment ago (ADR 0069): then the
+/// folders are checked again before giving up.
 fn resolve_model(state: &AppState, requested: Option<(String, String)>) -> Res<LoadRequest> {
+    let found = find_model(state, requested.clone());
+    let gone = |m: &LoadRequest| crate::external::refresh_if_gone(state, &m.model_id, &m.path);
+    let found = match found {
+        Ok(m) if gone(&m) => find_model(state, requested.clone()),
+        other => other,
+    };
+    found.map_err(|e| match requested {
+        // Still there, but not a file Lubito can run (any more).
+        Some((id, _)) if is_external(&id) && e.code() == "model_not_installed" => {
+            CmdError::new("model_unsupported", e.message())
+        }
+        Some((id, _)) if is_external(&id) => CmdError::new("external_missing", e.message()),
+        _ => e,
+    })
+}
+
+fn find_model(state: &AppState, requested: Option<(String, String)>) -> Res<LoadRequest> {
     let lib = Library::new(&state.catalog, &state.db);
     let defaults = state.db.default_models().map_err(db_err)?;
     let installed = state.db.installed_files().map_err(db_err)?;
@@ -354,6 +375,20 @@ pub struct ChatSent {
     assistant: Message,
 }
 
+/// Tools of the chat that depend on the edition and the installed models (ADR 0071).
+#[derive(Debug, Serialize)]
+pub struct ChatToolsReady {
+    /// The model can make pictures: the picture button shows.
+    image: bool,
+}
+
+#[tauri::command]
+pub fn get_chat_tools(state: State<'_, AppState>) -> ChatToolsReady {
+    ChatToolsReady {
+        image: state.llm.image_ready(),
+    }
+}
+
 /// Saves the user's message, creates the assistant message (the job) and
 /// starts generation in the background; output arrives as `chat://delta`.
 #[tauri::command]
@@ -425,6 +460,7 @@ pub fn chat_send(
             artifacts: true,
             ..Default::default()
         }),
+        made_images_dir: Some(store.dir().to_path_buf()),
         images_dir: model.projector.is_some().then(|| store.dir().to_path_buf()),
         ..ChatParams::default()
     };
@@ -592,7 +628,9 @@ pub fn list_draft_models(
     let lib = Library::new(&state.catalog, &state.db);
     let models = lib.all_models().map_err(db_err)?;
     let mut out = Vec::new();
-    for (model, _) in models.iter().filter(|(m, _)| m.modality == Modality::Llm) {
+    // Other programs' models are left out: reading dozens of vocabularies takes long.
+    let own = |m: &lokalsi_core::catalog::Model| m.modality == Modality::Llm && !is_external(&m.id);
+    for (model, _) in models.iter().filter(|(m, _)| own(m)) {
         for variant in &model.variants {
             if (model.id == model_id && variant.id == variant_id)
                 || variant.memory_estimate_mb >= main.memory_estimate_mb
@@ -671,9 +709,11 @@ pub fn ensure_engine_for(app: &AppHandle, modality: Modality) {
     }
 }
 
-/// True when at least one chat model is fully downloaded.
-pub fn has_chat_model(state: &AppState) -> bool {
-    resolve_model(state, None).is_ok()
+/// True when there is a chat model to run. A model of another program counts
+/// only after the first-run wizard, where the user picks what to download (ADR 0069).
+pub fn needs_chat_engine(state: &AppState) -> bool {
+    resolve_model(state, None)
+        .is_ok_and(|m| state.settings().onboarded || !is_external(&m.model_id))
 }
 
 /// Used by the first-run wizard: prepare the chat engine together with the models.

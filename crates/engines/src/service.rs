@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::builtin;
+use crate::images::{self, ImageMaker};
 use crate::install::{self, InstallError};
 use crate::llama::{
     self, ChatError, ChatMessage, ChatParams, DraftLaunch, LaunchExtras, RunningServer,
@@ -41,6 +42,8 @@ pub mod error_codes {
     pub const ENGINE_START: &str = "engine_start_failed";
     pub const ENGINE_CRASHED: &str = "engine_crashed";
     pub const MODEL_FILES: &str = "model_files_missing";
+    /// The engine does not know this kind of model (ADR 0069).
+    pub const MODEL_UNSUPPORTED: &str = "model_unsupported";
     pub const ENGINE_ERROR: &str = "engine_error";
     pub const INTERRUPTED: &str = "interrupted";
     /// Prompt (history + tool descriptions) does not fit the context window.
@@ -511,6 +514,8 @@ pub struct EngineService {
     profile: Mutex<Option<lokalsi_hwprobe::HardwareProfile>>,
     /// MCP tools for the chat (set by the app).
     tool_host: Mutex<Option<Arc<dyn ToolHost>>>,
+    /// The image mode of the edition, for the `image_create` tool (ADR 0071).
+    image_maker: Mutex<Option<Arc<dyn ImageMaker>>>,
     /// Tool calls waiting for the user's consent.
     consents: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Decision>>>,
     /// VRAM scheduler (ADR 0015); the loaded model is a resident there.
@@ -560,6 +565,7 @@ impl EngineService {
             install_lock: tokio::sync::Mutex::new(()),
             profile: Mutex::new(None),
             tool_host: Mutex::new(None),
+            image_maker: Mutex::new(None),
             consents: Mutex::new(HashMap::new()),
             scheduler: Mutex::new(None),
             slot,
@@ -622,6 +628,7 @@ impl EngineService {
             install_lock: tokio::sync::Mutex::new(()),
             profile: Mutex::new(None),
             tool_host: Mutex::new(None),
+            image_maker: Mutex::new(None),
             consents: Mutex::new(HashMap::new()),
             scheduler: Mutex::new(None),
             slot: slot.to_owned(),
@@ -1069,7 +1076,7 @@ impl EngineService {
             };
             let ctx = req.context(&[]);
             let _guard = self.generation.lock().await;
-            self.ensure_loaded(&req, ctx, &CancellationToken::new())
+            self.ensure_loaded(&req, ctx, &CancellationToken::new(), &mut |_| {})
                 .await?;
         }
         Ok(())
@@ -1078,15 +1085,20 @@ impl EngineService {
     /// Makes sure `llama-server` runs with `req` loaded; restarts it for a
     /// different model, a too small context window (`ctx`) or after a crash.
     /// Caller holds `generation`.
+    ///
+    /// `on_status`: `Preparing` while the engine starts, `LoadingModel` once it answers
+    /// and reads the model (ADR 0071); nothing when the model is already loaded.
     async fn ensure_loaded(
         self: &Arc<Self>,
         req: &LoadRequest,
         ctx: u32,
         cancel: &CancellationToken,
+        on_status: &mut (dyn FnMut(MessageStatus) + Send),
     ) -> Result<(), (&'static str, String)> {
         if !self.needs_load(req, ctx) {
             return Ok(());
         }
+        on_status(MessageStatus::Preparing);
         self.stop_server().await;
         // Paths that did not prepare the engine (preload, decisions) update it here (ADR 0059).
         let min_engine = req.min_engine_version.as_deref();
@@ -1141,7 +1153,8 @@ impl EngineService {
             log_file: self.log_path.clone(),
             launch: self.manifest.launch.clone(),
         };
-        match llama::start(&config, &self.http, cancel).await {
+        let mut on_answer = || on_status(MessageStatus::LoadingModel);
+        match llama::start(&config, &self.http, cancel, &mut on_answer).await {
             Ok(server) => {
                 let exited = server.exited();
                 {
@@ -1170,6 +1183,10 @@ impl EngineService {
                 self.set_state(EngineState::Crashed, Some(m.to_string()));
                 Err((error_codes::MISSING_LIBRARY, m.package))
             }
+            Err(e @ StartError::Unsupported(_)) => {
+                self.set_state(EngineState::Crashed, Some(e.to_string()));
+                Err((error_codes::MODEL_UNSUPPORTED, e.to_string()))
+            }
             Err(e) => {
                 self.set_state(EngineState::Crashed, Some(e.to_string()));
                 Err((error_codes::ENGINE_START, e.to_string()))
@@ -1187,6 +1204,8 @@ impl EngineService {
                 if server.exit_info().is_none()
                     && loaded.model_id == req.model_id
                     && loaded.variant_id == req.variant_id
+                    // Ollama can put a new file under the same name (ADR 0069).
+                    && server.model_path == req.path
                     && loaded.ctx >= ctx
                     && loaded.kv_compact == req.kv_compact
                     && inner.loaded_extras == extras
@@ -1352,14 +1371,13 @@ impl EngineService {
         files
             .into_iter()
             .filter(|f| f.model_id == model_id && f.variant_id == variant_id)
-            .map(|f| PathBuf::from(f.local_path))
-            .find(|p| {
-                let name = p
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                name.ends_with(".gguf") && !name.contains("mmproj") && p.is_file()
+            // The library's name of the file: Ollama's files have none (ADR 0069).
+            .filter(|f| {
+                let name = f.file_path.to_lowercase();
+                name.ends_with(".gguf") && !name.contains("mmproj")
             })
+            .map(|f| PathBuf::from(f.local_path))
+            .find(|p| p.is_file())
     }
 
     /// GPU memory `req` needs with the Inspector's arguments: the estimate
@@ -1439,15 +1457,26 @@ impl EngineService {
                         Role::Assistant => "assistant",
                     };
                     let artifacts = builtin::parse_artifacts(&m.artifacts);
-                    let text = if artifacts.is_empty() {
+                    let mut text = if artifacts.is_empty() {
                         m.content
                     } else {
                         builtin::plain_text(&m.content, &artifacts)
                     };
+                    if m.role == Role::Assistant {
+                        for label in builtin::image_labels(&m.tool_calls) {
+                            if !text.is_empty() {
+                                text.push_str("\n\n");
+                            }
+                            text.push_str(&label);
+                        }
+                    }
                     earlier_artifacts.extend(artifacts);
                     let mut msg = ChatMessage::text(role, text);
                     // Images go to a model that can see; others get the text alone (ADR 0054).
-                    if let Some(dir) = &params.images_dir {
+                    // Only the user's: engines take no images in other turns, and a picture an
+                    // answer made is there as its label (ADR 0071).
+                    if let Some(dir) = params.images_dir.as_ref().filter(|_| m.role == Role::User)
+                    {
                         let store = lokalsi_core::chat_images::ImageStore::at(dir.clone());
                         msg.images = m
                             .images
@@ -1481,13 +1510,15 @@ impl EngineService {
 
         // Wait for any running generation (one slot).
         self.update_message(message_id, MessageStatus::Queued, None);
-        let _guard = tokio::select! {
+        let turn = tokio::select! {
             g = self.generation.lock() => g,
             _ = cancel.cancelled() => {
                 self.update_message(message_id, MessageStatus::Cancelled, None);
                 return;
             }
         };
+        // Given back while a picture is made, so the chat model may leave the GPU (ADR 0071).
+        let mut turn = Some(turn);
 
         // Plug and play: install the engine on first use, or update it when the
         // model needs a newer one (ADR 0059); the user just waits.
@@ -1519,8 +1550,15 @@ impl EngineService {
         // output turns the tools off for this chat (ADR 0044).
         let structured = params.response_format.is_some();
         let can_call = model.supports_tools && !structured;
+        // Pictures need an edition with an image mode and an installed image model.
+        let image_maker = self.image_maker().filter(|m| m.ready());
         let mut tools: Vec<ToolDef> = if can_call {
-            builtin::defs(&params.builtin)
+            builtin::defs(&builtin::BuiltinTools {
+                image: params.builtin.image
+                    && image_maker.is_some()
+                    && params.made_images_dir.is_some(),
+                ..params.builtin.clone()
+            })
         } else {
             Vec::new()
         };
@@ -1556,35 +1594,7 @@ impl EngineService {
             tracing::debug!(tools = tools.len(), ctx, "tools offered to the model");
         }
 
-        if self.needs_load(model, ctx) {
-            self.update_message(message_id, MessageStatus::LoadingModel, None);
-            // Make room in GPU memory: other models may be unloaded (LRU).
-            // Chat never waits for running jobs; llama.cpp offloads if needed.
-            if let Some(s) = self.scheduler() {
-                let room = s
-                    .make_room(
-                        self.gpu_memory_mb(model, &self.launch_extras(model)),
-                        &self.slot,
-                        false,
-                        cancel,
-                    )
-                    .await;
-                if room.is_none() {
-                    self.update_message(message_id, MessageStatus::Cancelled, None);
-                    return;
-                }
-            }
-        }
-        if let Err((code, detail)) = self.ensure_loaded(model, ctx, cancel).await {
-            if cancel.is_cancelled() {
-                self.update_message(message_id, MessageStatus::Cancelled, None);
-            } else {
-                self.update_message(
-                    message_id,
-                    MessageStatus::Failed,
-                    Some(&format!("{code}: {detail}")),
-                );
-            }
+        if !self.load_for_chat(message_id, model, ctx, cancel).await {
             return;
         }
 
@@ -1602,11 +1612,30 @@ impl EngineService {
         let mut content = String::new();
         let mut reasoning = String::new();
         let mut records: Vec<ToolCallRecord> = Vec::new();
+        // Pictures this answer made (ADR 0071).
+        let mut made_images: Vec<lokalsi_core::chat_images::ChatImage> = Vec::new();
         let mut last: Option<llama::ChatOutcome> = None;
         // Characters of (system, messages, tools) sent in the latest round.
         let mut shape = (0, 0, 0);
 
         for round in 0..=MAX_TOOL_ROUNDS {
+            // A picture was made: take the turn again and bring the chat model back
+            // when it had to go (ADR 0071).
+            if turn.is_none() {
+                let _ = chats.save_output(message_id, &content, &reasoning, None, None);
+                turn = tokio::select! {
+                    g = self.generation.lock() => Some(g),
+                    _ = cancel.cancelled() => None,
+                };
+                if turn.is_none() {
+                    self.update_message(message_id, MessageStatus::Cancelled, None);
+                    return;
+                }
+                if !self.load_for_chat(message_id, model, ctx, cancel).await {
+                    return;
+                }
+                self.update_message(message_id, MessageStatus::Running, None);
+            }
             let endpoint = self
                 .lock()
                 .server
@@ -1732,6 +1761,8 @@ impl EngineService {
                     status: ToolCallStatus::Pending,
                     result: None,
                     duration_ms: None,
+                    stage: None,
+                    progress: None,
                 };
                 let model_text = match (def, &host) {
                     // Built-in tools run here, without consent (ADR 0051).
@@ -1767,6 +1798,55 @@ impl EngineService {
                                         );
                                         return;
                                     }
+                                }
+                            }
+                            builtin::IMAGE_CREATE => {
+                                let made = match (&image_maker, &params.made_images_dir) {
+                                    _ if made_images.len() >= images::MAX_PER_ANSWER => {
+                                        Err(builtin::error("no more pictures in this answer"))
+                                    }
+                                    (Some(maker), Some(dir)) => {
+                                        // The image job may need the chat model's memory: with
+                                        // the turn given back the scheduler can unload it.
+                                        turn = None;
+                                        let mut shown = record.clone();
+                                        images::run(
+                                            maker.as_ref(),
+                                            &self.db,
+                                            dir,
+                                            &args,
+                                            cancel,
+                                            &mut |stage, progress| {
+                                                shown.stage = Some(stage);
+                                                shown.progress = progress;
+                                                records.push(shown.clone());
+                                                self.publish_tools(message_id, &records);
+                                                records.pop();
+                                            },
+                                        )
+                                        .await
+                                    }
+                                    _ => Err(builtin::error("there is no image model")),
+                                };
+                                if cancel.is_cancelled() {
+                                    record.status = ToolCallStatus::Error;
+                                    records.push(record);
+                                    self.publish_tools(message_id, &records);
+                                    let _ = chats
+                                        .save_output(message_id, &content, &reasoning, None, None);
+                                    self.update_message(message_id, MessageStatus::Cancelled, None);
+                                    return;
+                                }
+                                match made {
+                                    Ok(image) => {
+                                        made_images.push(image);
+                                        if let Err(e) = chats.save_images(message_id, &made_images)
+                                        {
+                                            tracing::warn!(error = %e, message_id, "cannot save the picture");
+                                        }
+                                        (builtin::image_result(), None)
+                                    }
+                                    Err(text) => (text, None),
                                 }
                             }
                             builtin::ARTIFACT_EDIT => artifacts.edit(&args),
@@ -1952,6 +2032,52 @@ impl EngineService {
         self.update_message(message_id, status, note);
     }
 
+    /// Makes room and loads `model` for the answer `message_id`; its status shows the
+    /// steps. `false` when that ended the answer (cancelled or failed, already saved).
+    /// The caller holds the turn (`generation`).
+    async fn load_for_chat(
+        self: &Arc<Self>,
+        message_id: i64,
+        model: &LoadRequest,
+        ctx: u32,
+        cancel: &CancellationToken,
+    ) -> bool {
+        if self.needs_load(model, ctx) {
+            self.update_message(message_id, MessageStatus::Preparing, None);
+            // Make room in GPU memory: other models may be unloaded (LRU).
+            // Chat never waits for running jobs; llama.cpp offloads if needed.
+            if let Some(s) = self.scheduler() {
+                let room = s
+                    .make_room(
+                        self.gpu_memory_mb(model, &self.launch_extras(model)),
+                        &self.slot,
+                        false,
+                        cancel,
+                    )
+                    .await;
+                if room.is_none() {
+                    self.update_message(message_id, MessageStatus::Cancelled, None);
+                    return false;
+                }
+            }
+        }
+        let mut on_status = |s| self.update_message(message_id, s, None);
+        let Err((code, detail)) = self.ensure_loaded(model, ctx, cancel, &mut on_status).await
+        else {
+            return true;
+        };
+        if cancel.is_cancelled() {
+            self.update_message(message_id, MessageStatus::Cancelled, None);
+        } else {
+            self.update_message(
+                message_id,
+                MessageStatus::Failed,
+                Some(&format!("{code}: {detail}")),
+            );
+        }
+        false
+    }
+
     // --- one-shot completions (pipelines, phone; M5) ------------------------------------
 
     /// Waits for this slot's turn, installs the engine if needed, makes room
@@ -2014,7 +2140,7 @@ impl EngineService {
         }
         let ctx = model.context(&[]);
         if self.needs_load(model, ctx) {
-            on_status(MessageStatus::LoadingModel);
+            on_status(MessageStatus::Preparing);
             if let Some(s) = self.scheduler() {
                 s.make_room(
                     self.gpu_memory_mb(model, &self.launch_extras(model)),
@@ -2026,13 +2152,15 @@ impl EngineService {
                 .ok_or_else(interrupted)?;
             }
         }
-        self.ensure_loaded(model, ctx, cancel).await.map_err(|e| {
-            if cancel.is_cancelled() {
-                interrupted()
-            } else {
-                e
-            }
-        })?;
+        self.ensure_loaded(model, ctx, cancel, on_status)
+            .await
+            .map_err(|e| {
+                if cancel.is_cancelled() {
+                    interrupted()
+                } else {
+                    e
+                }
+            })?;
         on_status(MessageStatus::Running);
         if let Some(s) = self.scheduler() {
             s.touch(&self.slot);
@@ -2164,6 +2292,24 @@ impl EngineService {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clone()
+    }
+
+    /// The edition's image mode (ADR 0071). The maker usually holds the app's runner and
+    /// with it this service: both live as long as the app.
+    pub fn set_image_maker(&self, maker: Arc<dyn ImageMaker>) {
+        *self.image_maker.lock().unwrap_or_else(|p| p.into_inner()) = Some(maker);
+    }
+
+    fn image_maker(&self) -> Option<Arc<dyn ImageMaker>> {
+        self.image_maker
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    /// The chat may offer `image_create`: the edition makes images and a model is there.
+    pub fn image_ready(&self) -> bool {
+        self.image_maker().is_some_and(|m| m.ready())
     }
 
     fn publish_tools(&self, message_id: i64, records: &[ToolCallRecord]) {
@@ -2860,7 +3006,7 @@ mod tests {
         };
         {
             let mut inner = s.lock();
-            inner.server = Some(RunningServer::listening(port));
+            inner.server = Some(RunningServer::listening(port, req.path.clone()));
             inner.loaded = Some(LoadedModel {
                 model_id: "m".into(),
                 variant_id: "v".into(),
@@ -2871,6 +3017,13 @@ mod tests {
                 kv_compact: false,
             });
         }
+        // The loaded model stays, unless its file was replaced (ADR 0069).
+        let replaced = LoadRequest {
+            path: dir.path().join("newer.gguf"),
+            ..req.clone()
+        };
+        assert!(!s.needs_load(&req, DEFAULT_CTX));
+        assert!(s.needs_load(&replaced, DEFAULT_CTX));
         let chats = Chats::new(&s.db);
         let session = chats.create_session("t").unwrap();
         chats

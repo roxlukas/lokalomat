@@ -131,12 +131,30 @@ impl ImageStore {
     /// Saves a `data:image/…;base64,…` URI; the same image is stored once.
     pub fn save_data_uri(&self, uri: &str) -> Result<ChatImage, ImageError> {
         let (mime, ext, bytes) = decode_data_uri(uri)?;
-        let file = format!("{}.{ext}", hex::encode(Sha256::digest(&bytes)));
+        self.store(mime, ext, &bytes)
+    }
+
+    /// Saves a picture the app made itself (ADR 0071); the format is read from its
+    /// first bytes.
+    pub fn save_bytes(&self, bytes: &[u8]) -> Result<ChatImage, ImageError> {
+        if bytes.len() > MAX_IMAGE_BYTES {
+            return Err(ImageError::TooLarge);
+        }
+        let (mime, ext, _) = ["image/png", "image/jpeg", "image/webp"]
+            .into_iter()
+            .filter_map(format_of)
+            .find(|(_, _, check)| check(bytes))
+            .ok_or(ImageError::Unsupported)?;
+        self.store(mime, ext, bytes)
+    }
+
+    fn store(&self, mime: &str, ext: &str, bytes: &[u8]) -> Result<ChatImage, ImageError> {
+        let file = format!("{}.{ext}", hex::encode(Sha256::digest(bytes)));
         let path = self.dir.join(&file);
         if !path.is_file() {
             std::fs::create_dir_all(&self.dir)?;
             let tmp = self.dir.join(format!("{file}.part"));
-            std::fs::write(&tmp, &bytes)?;
+            std::fs::write(&tmp, bytes)?;
             std::fs::rename(&tmp, &path)?;
         }
         tracing::debug!(bytes = bytes.len(), mime, "chat image saved");
@@ -214,6 +232,18 @@ mod tests {
         assert_eq!(a.mime, "image/png");
         assert_eq!(store.data_uri(&a.file).unwrap(), uri("image/png", PNG));
         assert_eq!(std::fs::read_dir(store.dir()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn saves_a_picture_the_app_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ImageStore::new(dir.path());
+        let img = store.save_bytes(PNG).unwrap();
+        assert_eq!(img, store.save_data_uri(&uri("image/png", PNG)).unwrap());
+        assert!(matches!(
+            store.save_bytes(b"<svg/>"),
+            Err(ImageError::Unsupported)
+        ));
     }
 
     #[test]

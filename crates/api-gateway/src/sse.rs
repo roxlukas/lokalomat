@@ -43,6 +43,17 @@ pub fn thinking_event() -> String {
     format!("data: {chunk}\n\n")
 }
 
+/// What the computer does before the model answers: `preparing` (the engine starts),
+/// `loading_model`, `running` (ADR 0071). Only for clients that asked (`status: true`).
+pub fn status_event(status: &str) -> String {
+    let chunk = json!({
+        "object": "chat.completion.chunk",
+        "choices": [{ "index": 0, "delta": {}, "finish_reason": null }],
+        "status": status,
+    });
+    format!("data: {chunk}\n\n")
+}
+
 /// One whole tool call the model asks for (ADR 0051), as an OpenAI `tool_calls` delta.
 pub fn tool_call_event(index: usize, id: &str, name: &str, arguments: &str) -> String {
     let chunk = json!({
@@ -89,6 +100,8 @@ pub enum SseItem {
     Text(String),
     /// The model is reasoning before it answers.
     Thinking,
+    /// What the computer does before the answer (ADR 0071).
+    Status(String),
     /// A whole tool call (ADR 0051).
     ToolCall {
         id: String,
@@ -143,6 +156,9 @@ fn parse_data(data: &str) -> Vec<SseItem> {
         }];
     }
     let mut items = Vec::new();
+    if let Some(status) = v["status"].as_str() {
+        items.push(SseItem::Status(status.to_owned()));
+    }
     if v["thinking"].as_bool() == Some(true) {
         items.push(SseItem::Thinking);
     }
@@ -213,6 +229,7 @@ mod tests {
     #[test]
     fn a_whole_answer_round_trips() {
         let mut wire = String::new();
+        wire.push_str(&status_event("loading_model"));
         wire.push_str(&thinking_event());
         wire.push_str(&text_event("Czes"));
         wire.push_str(&text_event("ć \"świat\"\n"));
@@ -221,6 +238,7 @@ mod tests {
         assert_eq!(
             items,
             vec![
+                SseItem::Status("loading_model".into()),
                 SseItem::Thinking,
                 SseItem::Text("Czes".into()),
                 SseItem::Text("ć \"świat\"\n".into()),

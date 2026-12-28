@@ -1,6 +1,6 @@
 //! Built-in tools of the chat on the computer (ADR 0051): `artifact_create`,
-//! `artifact_edit` and `web_fetch`, with the same names, descriptions and rules as on
-//! the phone (`ui/src/mobile/tools.ts`, ADR 0049/0050). The chat's tool loop runs them
+//! `artifact_edit`, `web_fetch` and `image_create` (ADR 0071), with the same names,
+//! descriptions and rules as on the phone (`ui/src/mobile/tools.ts`, ADR 0049/0050). The chat's tool loop runs them
 //! itself; they never ask for consent. Arguments and documents never reach the log.
 
 use std::collections::BTreeMap;
@@ -12,6 +12,10 @@ use crate::tools::ToolDef;
 pub const ARTIFACT_CREATE: &str = "artifact_create";
 pub const ARTIFACT_EDIT: &str = "artifact_edit";
 pub const WEB_FETCH: &str = "web_fetch";
+pub const IMAGE_CREATE: &str = "image_create";
+
+/// Picture shapes the image mode knows; anything else becomes the first one.
+pub const ASPECTS: &[&str] = &["1:1", "3:4", "4:3", "16:9", "9:16"];
 
 /// Name of the "server" the built-in tools show under in the tool cards.
 pub const SERVER_NAME: &str = "Lubito";
@@ -30,13 +34,20 @@ pub struct BuiltinTools {
     /// `web_fetch`: only while the globe button is on.
     #[serde(default)]
     pub web: bool,
+    /// `image_create` (ADR 0071): only while the picture button is on and an
+    /// [`crate::images::ImageMaker`] is ready.
+    #[serde(default)]
+    pub image: bool,
     /// The document the user opened last: the model gets its text for edits.
     #[serde(default)]
     pub focus: Option<i64>,
 }
 
 pub fn is_builtin(name: &str) -> bool {
-    matches!(name, ARTIFACT_CREATE | ARTIFACT_EDIT | WEB_FETCH)
+    matches!(
+        name,
+        ARTIFACT_CREATE | ARTIFACT_EDIT | WEB_FETCH | IMAGE_CREATE
+    )
 }
 
 /// The tool descriptions the model gets (the phone's `SPECS` in `tools.ts`).
@@ -100,7 +111,63 @@ pub fn defs(tools: &BuiltinTools) -> Vec<ToolDef> {
             true,
         ));
     }
+    if tools.image {
+        out.push(def(
+            IMAGE_CREATE,
+            "Make a picture with the image model. Use it when the user asks for a picture, drawing, photo, logo or illustration. \
+             Describe the whole picture in the prompt, in English: subject, style, light, colours. One picture per call. \
+             To change a picture call it again with the whole new description.",
+            serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string", "description": "What the picture shows, in English" },
+                    "aspect": { "type": "string", "enum": ASPECTS, "description": "Shape of the picture, width:height; 1:1 when it does not matter" }
+                },
+                "required": ["prompt"]
+            }),
+            false,
+        ));
+    }
     out
+}
+
+/// The `prompt` and `aspect` of an `image_create` call, or why it cannot run.
+pub fn image_args(args: &serde_json::Value) -> Result<(String, &'static str), String> {
+    let prompt = args["prompt"].as_str().unwrap_or("").trim().to_owned();
+    if prompt.is_empty() {
+        return Err(error("prompt is empty"));
+    }
+    let wanted = args["aspect"].as_str().unwrap_or("").trim();
+    let aspect = ASPECTS
+        .iter()
+        .find(|a| **a == wanted)
+        .copied()
+        .unwrap_or(ASPECTS[0]);
+    Ok((prompt, aspect))
+}
+
+/// What the model reads after its picture was made.
+pub fn image_result() -> String {
+    serde_json::json!({
+        "status": "created",
+        "note": "The user sees the picture in your answer. Do not link to it and do not repeat the prompt."
+    })
+    .to_string()
+}
+
+/// `[IMG: a red fox]`: how the model sees the pictures an earlier answer made, from its
+/// stored tool calls. The picture itself is not sent back to the model.
+pub fn image_labels(tool_calls: &serde_json::Value) -> Vec<String> {
+    tool_calls
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["function_name"] == IMAGE_CREATE && c["status"] == "done")
+        .filter_map(|c| {
+            let args: serde_json::Value = serde_json::from_str(c["arguments"].as_str()?).ok()?;
+            image_args(&args).ok().map(|(p, _)| format!("[IMG: {p}]"))
+        })
+        .collect()
 }
 
 /// One version of a document (the phone's `Artifact`).
@@ -354,7 +421,7 @@ fn find<'a>(
     None
 }
 
-fn error(message: &str) -> String {
+pub(crate) fn error(message: &str) -> String {
     serde_json::json!({ "error": message }).to_string()
 }
 
@@ -568,5 +635,34 @@ mod tests {
             }),
             [WEB_FETCH]
         );
+        assert_eq!(
+            names(BuiltinTools {
+                image: true,
+                ..Default::default()
+            }),
+            [IMAGE_CREATE]
+        );
+        assert!(is_builtin(IMAGE_CREATE));
+    }
+
+    #[test]
+    fn image_arguments_are_checked() {
+        let ok = image_args(&serde_json::json!({ "prompt": " a fox ", "aspect": "16:9" }));
+        assert_eq!(ok.unwrap(), ("a fox".to_owned(), "16:9"));
+        let odd = image_args(&serde_json::json!({ "prompt": "a fox", "aspect": "wide" }));
+        assert_eq!(odd.unwrap().1, "1:1");
+        assert!(image_args(&serde_json::Value::Null).is_err());
+    }
+
+    #[test]
+    fn earlier_pictures_are_labels_with_their_prompt() {
+        let call = |status: &str| serde_json::json!({ "function_name": IMAGE_CREATE, "status": status, "arguments": "{\"prompt\":\"a fox\"}" });
+        let calls = serde_json::json!([
+            call("done"),
+            call("error"),
+            { "function_name": WEB_FETCH, "status": "done", "arguments": "{}" }
+        ]);
+        assert_eq!(image_labels(&calls), ["[IMG: a fox]"]);
+        assert!(image_labels(&serde_json::Value::Null).is_empty());
     }
 }

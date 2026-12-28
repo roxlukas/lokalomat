@@ -5,6 +5,7 @@ import {
   bestFit,
   capabilityFits,
   DEFAULT_FILTERS,
+  filterExternal,
   filterModels,
   isSortKey,
   offeredCapabilities,
@@ -205,5 +206,21 @@ describe('offeredCapabilities', () => {
   it('lists only what the catalog has', () => {
     expect(offeredCapabilities([model('llm'), model('decision')])).toEqual(['chat']);
     expect(offeredCapabilities([model('llm'), model('image'), model('tts', ['voice_cloning'])])).toEqual(['chat', 'image', 'cloning']);
+  });
+});
+
+describe('models of other programs', () => {
+  const list = [
+    model('own'),
+    model('a', { name: 'qwen3:8b', external: { source: 'ollama', problem: null } }),
+    model('b', { name: 'Qwen3-4B', publisher: 'community', external: { source: 'lm_studio', problem: 'format' } }),
+  ];
+  const ids = (source: 'all' | 'ollama' | 'lm_studio', query = '') => filterExternal(list, source, query).map((m) => m.id);
+
+  it('filters by program and by words', () => {
+    expect(ids('all')).toEqual(['a', 'b']);
+    expect(ids('ollama')).toEqual(['a']);
+    expect(ids('all', ' QWEN3 commun')).toEqual(['b']);
+    expect(ids('lm_studio', '8b')).toEqual([]);
   });
 });

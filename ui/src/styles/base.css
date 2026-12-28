@@ -277,3 +277,73 @@ button:disabled {
   overflow-y: hidden;
   padding-block: 2px;
 }
+
+/* Pills in the chat (ADR 0071): tools the model used and what the app does. */
+.chat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--text-s);
+}
+
+.chat-pill > svg {
+  flex: none;
+}
+
+.chat-pill .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-pill.running {
+  border-color: transparent;
+  background: var(--busy-bg);
+  color: var(--busy);
+}
+
+.chat-pill.error {
+  border-color: transparent;
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.chat-pill .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.chat-pill.running > svg,
+.chat-pill .dot {
+  animation: chat-pill-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes chat-pill-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-pill.running > svg,
+  .chat-pill .dot {
+    animation: none;
+  }
+}

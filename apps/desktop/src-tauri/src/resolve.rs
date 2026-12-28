@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use lokalsi_core::catalog::{Modality, Model, Variant};
+use lokalsi_core::db::InstalledFile;
+use lokalsi_core::external::is_external;
 use lokalsi_core::library::Library;
 use lokalsi_core::pipelines;
 use lokalsi_engines::modes::{ModeError, ModelResolver, Resolved as ResolvedModel, has_cloning};
@@ -23,6 +25,28 @@ fn err(e: impl std::fmt::Display) -> CmdError {
 /// Model, variant and `(role, local path)` of every file.
 pub type Resolved = (Model, Variant, Vec<(String, PathBuf)>);
 
+/// `(role, local path)` of every file of a variant; `None` when one is missing.
+fn local_files(
+    installed: &[InstalledFile],
+    m: &Model,
+    v: &Variant,
+) -> Option<Vec<(String, PathBuf)>> {
+    v.files
+        .iter()
+        .map(|f| {
+            installed
+                .iter()
+                .find(|i| i.model_id == m.id && i.variant_id == v.id && i.file_path == f.path)
+                .map(|i| {
+                    (
+                        f.role.clone().unwrap_or_else(|| "model".into()),
+                        PathBuf::from(&i.local_path),
+                    )
+                })
+        })
+        .collect()
+}
+
 /// A downloaded model of `modality`: the requested one, the default, or the
 /// first fully installed. Returns the model, variant and `(role, local path)`.
 pub fn resolve(
@@ -30,24 +54,24 @@ pub fn resolve(
     modality: Modality,
     requested: Option<(String, String)>,
 ) -> Res<Resolved> {
+    let found = find(state, modality, requested.clone())?;
+    let gone =
+        |(_, path): &(String, PathBuf)| crate::external::refresh_if_gone(state, &found.0.id, path);
+    // Removed by the other program a moment ago (ADR 0069): look again.
+    if found.2.iter().any(gone) {
+        return find(state, modality, requested);
+    }
+    Ok(found)
+}
+
+fn find(
+    state: &AppState,
+    modality: Modality,
+    requested: Option<(String, String)>,
+) -> Res<Resolved> {
     let lib = Library::new(&state.catalog, &state.db);
     let installed = state.db.installed_files().map_err(err)?;
-    let local = |m: &Model, v: &Variant| -> Option<Vec<(String, PathBuf)>> {
-        v.files
-            .iter()
-            .map(|f| {
-                installed
-                    .iter()
-                    .find(|i| i.model_id == m.id && i.variant_id == v.id && i.file_path == f.path)
-                    .map(|i| {
-                        (
-                            f.role.clone().unwrap_or_else(|| "model".into()),
-                            PathBuf::from(&i.local_path),
-                        )
-                    })
-            })
-            .collect()
-    };
+    let local = |m: &Model, v: &Variant| local_files(&installed, m, v);
     let choice = match requested {
         Some(m) => Some(m),
         None => state
@@ -56,6 +80,9 @@ pub fn resolve(
             .map_err(err)?
             .into_iter()
             .find(|(modality_key, _, _)| modality_key == modality.as_str())
+            // A default of another program stays set while the model is away
+            // (hidden folder, unplugged disk); another one is used meanwhile.
+            .filter(|(_, m, _)| !is_external(m) || installed.iter().any(|i| i.model_id == *m))
             .map(|(_, m, v)| (m, v)),
     };
     if let Some((model_id, variant_id)) = choice {
@@ -169,21 +196,19 @@ impl ModelResolver for DesktopResolver {
         let Some(state) = self.state() else {
             return Vec::new();
         };
-        let Ok(all) = lokalsi_core::library::Library::new(&state.catalog, &state.db).all_models()
-        else {
+        let lib = Library::new(&state.catalog, &state.db);
+        let (Ok(all), Ok(installed)) = (lib.all_models(), state.db.installed_files()) else {
             return Vec::new();
         };
         all.iter()
             .filter(|(m, _)| m.modality == modality)
             .flat_map(|(m, _)| {
                 m.variants.iter().filter_map(|v| {
-                    resolve(&state, modality, Some((m.id.clone(), v.id.clone())))
-                        .ok()
-                        .map(|(model, variant, files)| ResolvedModel {
-                            model,
-                            variant,
-                            files,
-                        })
+                    Some(ResolvedModel {
+                        model: m.clone(),
+                        variant: v.clone(),
+                        files: local_files(&installed, m, v)?,
+                    })
                 })
             })
             .collect()

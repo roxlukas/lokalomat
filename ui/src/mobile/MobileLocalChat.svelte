@@ -11,6 +11,7 @@
   import StoredImage from '../lib/components/StoredImage.svelte';
   import { IMAGE_TYPES, MAX_IMAGES, imageFiles, prepareImage } from '../lib/images';
   import { keepImage, readImage, withoutImages } from './images';
+  import PaintBrush from 'phosphor-svelte/lib/PaintBrushIcon';
   import Plug from 'phosphor-svelte/lib/PlugIcon';
   import ConsentCard from './ConsentCard.svelte';
   import { consent } from './consent.svelte';
@@ -19,7 +20,7 @@
   import Trash from 'phosphor-svelte/lib/TrashIcon';
   import { getLocale, t } from '../lib/i18n/index.svelte';
   import { readLocal, writeLocal } from '../lib/storage';
-  import { describe, type Artifact } from './api';
+  import { api, describe, type Artifact } from './api';
   import { chats } from './chats.svelte';
   import AnswerActions from './AnswerActions.svelte';
   import AnswerBody from './AnswerBody.svelte';
@@ -29,7 +30,11 @@
   import { follow } from './follow';
   import MobileChatBar from './MobileChatBar.svelte';
   import { source } from './source.svelte';
-  import Spinner from './Spinner.svelte';
+  import AnswerExtras from './AnswerExtras.svelte';
+  import { pictureMaker } from './imageTool';
+  import { endTool, hasAnswer, settleTools, startTool } from './toolPills';
+  import StatusPill from '../lib/components/StatusPill.svelte';
+  import type { ChatPhase } from '../lib/toolUse';
   import StatsPanel from './StatsPanel.svelte';
   import { viewStats, type StatsView } from './stats';
   import { ThinkFilter } from './think';
@@ -51,8 +56,10 @@
   let managing = $state(false);
   let input = $state('');
   let error = $state('');
-  /** What the app is doing while the reply is not there yet. */
-  let phase = $state<'idle' | 'loading' | 'thinking' | 'writing' | 'reading'>('idle');
+  /** The status pill (ADR 0071); null while the answer is written or a tool runs (it has its own pill). */
+  let phase = $state<ChatPhase | null>(null);
+  /** Stops a picture the computer makes for the running answer. */
+  let stopTools = new AbortController();
   let busy = $state(false);
   let progress = $state<Record<string, Progress>>({});
   /** Deleting takes two taps: the first asks, the second deletes. */
@@ -108,6 +115,8 @@
   // The computer's MCP tools (ADR 0051), when a Pro computer is paired and reachable.
   onMount(() => {
     if (!phone.tools.length) void computerTools().then((tools) => (phone.tools = tools));
+    // Pictures come from the paired computer too (ADR 0071); not paired or away: no button.
+    if (!phone.images) void api.info().then((i) => (phone.images = i.modes.includes('image')), () => undefined);
   });
 
   // A download started before this screen opened (it runs on in the background):
@@ -145,6 +154,7 @@
 
   // The loaded model takes a few GB of memory: free it when this screen goes away.
   onDestroy(() => {
+    stopTools.abort();
     void local.cancel().catch(() => undefined);
     void local.unload().catch(() => undefined);
   });
@@ -244,7 +254,7 @@
       return;
     } finally {
       busy = false;
-      phase = 'idle';
+      phase = null;
     }
     await send(question);
   }
@@ -276,12 +286,13 @@
     ];
     chats.save();
     const answer = chats.messages.length - 1;
+    const stop = (stopTools = new AbortController());
     try {
       // Inspector values (ADR 0047): backend, threads and context need the model loaded again.
       const params = readPhoneParams();
       const wanted = `${current.id}|${engineKey(params)}`;
       if (loadedId !== wanted) {
-        phase = 'loading';
+        phase = 'loading_model';
         loadedId = '';
         const facts = await local.load(current.id, params, current.vision ?? false);
         rememberFacts(current.id, facts);
@@ -305,7 +316,7 @@
         bubble.content += piece;
       };
       // A shared item's summary shows in the chat, never as a document (ADR 0054).
-      const names = chooseTools(params, web, !!shared);
+      const names = chooseTools(params, web, !!shared, phone.images && phone.imagesOn);
       // The computer's MCP tools (Pro, ADR 0051) when the plug button is on; none with a JSON schema.
       const mcp = !shared && phone.toolsOn && !params.json_schema?.trim() ? await computerTools() : [];
       const { cancelled, stats } = await local.generate(
@@ -314,7 +325,7 @@
         vision ? history : withoutImages(history),
         (piece) => {
           show(filter.push(piece));
-          phase = filter.thinking ? 'thinking' : 'writing';
+          phase = filter.thinking ? 'thinking' : null;
         },
         () => (phase = 'thinking'),
         params,
@@ -323,7 +334,16 @@
           extraSpecs: mcpSpecs(mcp),
           // The model gets the text of one document, so it can change it with artifact_edit.
           note: names.includes('artifact_edit') ? focusNote(history, focusId) : '',
-          onCall: (name) => (phase = name === 'web_fetch' ? 'reading' : 'thinking'),
+          onCall: (call) => {
+            phase = null;
+            const bubble = chats.messages[answer];
+            if (bubble) startTool(bubble, call);
+          },
+          onResult: (call, result) => {
+            phase = 'thinking';
+            const bubble = chats.messages[answer];
+            if (bubble) endTool(bubble, call.id, result);
+          },
           context: {
             webChars: webChars(params.context_tokens),
             turns: () => $state.snapshot(chats.messages),
@@ -336,6 +356,7 @@
               focusId = artifact.id ?? null;
               chats.save();
             },
+            makeImage: pictureMaker(() => chats.messages[answer], stop.signal, () => chats.save()),
             other: (name, args) => callComputerTool(mcp, name, args, (tool, a) => consent.ask(tool, a)),
           },
         },
@@ -350,16 +371,19 @@
     } catch (e) {
       error = describe(e);
     } finally {
-      phase = 'idle';
+      phase = null;
       busy = false;
+      const bubble = chats.messages[answer];
+      if (bubble) settleTools(bubble);
       // A reply that never started leaves an empty bubble: drop it.
-      if (!chats.messages[answer]?.content) chats.messages = chats.messages.slice(0, answer);
+      if (!hasAnswer(bubble)) chats.messages = chats.messages.slice(0, answer);
       chats.save();
     }
   }
 
   function stop() {
     consent.answer(false);
+    stopTools.abort();
     void local.cancel().catch(() => undefined);
   }
 
@@ -431,27 +455,25 @@
   <div class="chat-stream" aria-live="polite" use:follow>
     {#each chats.messages as m, i (i)}
       <!-- an empty reply is shown as the status line below, not as an empty bubble -->
-      {#if m.role !== 'assistant' || m.content}
+      {#if m.role !== 'assistant' || hasAnswer(m)}
         <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : current.name}</p>
+        {#if m.role === 'assistant'}<AnswerExtras turn={m} part="tools" />{/if}
         <div class="msg {m.role}">
           {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{#if m.images?.length}<span class="msg-images">{#each m.images as img (img)}<StoredImage file={img} load={readImage} />{/each}</span>{/if}{m.label ?? m.content}{/if}
         </div>
-        {#if m.role === 'assistant' && !(busy && i === chats.messages.length - 1)}
+        {#if m.role === 'assistant'}<AnswerExtras turn={m} part="images" />{/if}
+        {#if m.role === 'assistant' && m.content && !(busy && i === chats.messages.length - 1)}
           <AnswerActions answer={plainText(m.content, m.artifacts)} model={current.name} where="phone" seconds={took[i] ?? null} />
         {/if}
       {/if}
     {/each}
     <ConsentCard />
-    {#if !consent.pending && (phase === 'loading' || phase === 'thinking' || phase === 'reading')}
-      <p class="chat-status" role="status">
-        <Spinner />{phase === 'loading' ? t('mobile.local.loading') : phase === 'reading' ? t('mobile.local.reading') : t('mobile.local.thinking')}
-      </p>
-    {/if}
+    {#if phase && !consent.pending}<div class="chat-pills"><StatusPill {phase} /></div>{/if}
   </div>
   {#if showStats}<StatsPanel stats={lastStats} />{/if}
   <ChatComposer
     bind:value={input}
-    answering={busy && phase !== 'loading'}
+    answering={busy && phase !== 'loading_model'}
     disabled={busy}
     stopLabel={t('mobile.local.stop')}
     onSend={() => void send()}
@@ -488,6 +510,18 @@
       <button type="button" class="round" aria-pressed={web} aria-label={t('mobile.local.web')} title={t('mobile.local.web')} onclick={toggleWeb}>
         <Globe size={24} aria-hidden="true" />
       </button>
+      {#if phone.images}
+        <button
+          type="button"
+          class="round"
+          aria-pressed={phone.imagesOn}
+          aria-label={t('chat.pictures')}
+          title={phone.imagesOn ? t('chat.picturesOn') : t('chat.picturesOff')}
+          onclick={() => (phone.imagesOn = !phone.imagesOn)}
+        >
+          <PaintBrush size={24} aria-hidden="true" />
+        </button>
+      {/if}
       <button type="button" class="round" aria-pressed={showStats} aria-label={t('mobile.stats.toggle')} title={t('mobile.stats.toggle')} onclick={toggleStats}>
         <ChartBar size={24} aria-hidden="true" />
       </button>

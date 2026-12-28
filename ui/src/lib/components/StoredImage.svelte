@@ -15,11 +15,11 @@
 </script>
 
 <script lang="ts">
-  /** An image the user attached to a chat message (ADR 0054); a click shows it larger. */
+  /** An image of a chat message: attached by the user (ADR 0054) or made by the model (ADR 0071); a click shows it larger. */
   import { t } from '../i18n/index.svelte';
 
-  /** `load` reads the stored image; the phone passes its own (ADR 0054). */
-  let { file, load = chatImageUri }: { file: string; load?: (file: string) => Promise<string> } = $props();
+  /** `load` reads the stored image; the phone passes its own (ADR 0054). `made`: a picture the model made, shown bigger. */
+  let { file, load = chatImageUri, made = false }: { file: string; load?: (file: string) => Promise<string>; made?: boolean } = $props();
   let src = $state<string | null>(null);
   let failed = $state(false);
   let big = $state(false);
@@ -38,8 +38,8 @@
 </script>
 
 {#if src}
-  <button type="button" class="image" class:big aria-pressed={big} title={t('chat.image.zoom')} onclick={() => (big = !big)}>
-    <img {src} alt={t('chat.image.sent')} />
+  <button type="button" class="image" class:made class:big aria-pressed={big} title={t('chat.image.zoom')} onclick={() => (big = !big)}>
+    <img {src} alt={t(made ? 'chat.image.made' : 'chat.image.sent')} />
   </button>
 {:else if failed}
   <span class="missing">{t('chat.image.missing')}</span>
@@ -61,6 +61,11 @@
     max-width: 160px;
     max-height: 160px;
     object-fit: cover;
+  }
+
+  .image.made img {
+    max-width: min(100%, 360px);
+    max-height: 360px;
   }
 
   .image.big {

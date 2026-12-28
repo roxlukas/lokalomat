@@ -5,6 +5,7 @@
 
 pub mod builtin;
 pub mod cli;
+pub mod images;
 pub mod install;
 pub mod llama;
 pub mod manifest;

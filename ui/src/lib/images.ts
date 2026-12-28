@@ -29,8 +29,8 @@ export function outputType(sourceType: string): 'image/png' | 'image/jpeg' {
   return sourceType === 'image/png' ? 'image/png' : 'image/jpeg';
 }
 
-/** Scales `file` down and returns it as a `data:` URI. */
-export async function prepareImage(file: Blob): Promise<string> {
+/** Scales `file` down and returns it as a `data:` URI of `type`. */
+export async function prepareImage(file: Blob, type = outputType(file.type)): Promise<string> {
   const bitmap = await createImageBitmap(file);
   try {
     const { width, height } = fitSize(bitmap.width, bitmap.height);
@@ -40,7 +40,7 @@ export async function prepareImage(file: Blob): Promise<string> {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('canvas');
     ctx.drawImage(bitmap, 0, 0, width, height);
-    return canvas.toDataURL(outputType(file.type), JPEG_QUALITY);
+    return canvas.toDataURL(type, JPEG_QUALITY);
   } finally {
     bitmap.close();
   }

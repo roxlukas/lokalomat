@@ -4,6 +4,7 @@
   import Globe from '@lucide/svelte/icons/globe';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import ImagePlus from '@lucide/svelte/icons/image-plus';
+  import Paintbrush from '@lucide/svelte/icons/paintbrush';
   import X from '@lucide/svelte/icons/x';
   import { IMAGE_TYPES, MAX_IMAGES, imageFiles } from '../../lib/images';
   import StatsPanel from '../../mobile/StatsPanel.svelte';
@@ -54,6 +55,11 @@
     if (!vlm && chat.attachments.length) chat.attachments = [];
   });
   let picker = $state<HTMLInputElement>();
+  // The picture button (ADR 0071) follows the installed models.
+  $effect(() => {
+    void models.list;
+    void chat.loadTools();
+  });
 
   let canSend = $derived(
     options.length > 0 && (workshop.prompt.trim().length > 0 || chat.attachments.length > 0) && !chat.active,
@@ -166,6 +172,18 @@
   >
     <Globe size={20} aria-hidden="true" />
   </button>
+  {#if chat.imageReady}
+    <button
+      type="button"
+      class="round"
+      aria-pressed={chat.image}
+      aria-label={t('chat.pictures')}
+      title={chat.image ? t('chat.picturesOn') : t('chat.picturesOff')}
+      onclick={() => chat.setImage(!chat.image)}
+    >
+      <Paintbrush size={20} aria-hidden="true" />
+    </button>
+  {/if}
   <button type="button" class="round" aria-pressed={showStats} aria-label={t('mobile.stats.toggle')} title={t('mobile.stats.toggle')} onclick={toggleStats}>
     <ChartColumn size={20} aria-hidden="true" />
   </button>

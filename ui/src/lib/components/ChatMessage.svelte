@@ -12,15 +12,14 @@
   import { logToApp } from '../errors';
   import { storedErrorParams } from '../feedback';
   import SlotHost from './SlotHost.svelte';
-  import BuiltinToolCall from './BuiltinToolCall.svelte';
+  import StatusPill from './StatusPill.svelte';
+  import ToolPill from './ToolPill.svelte';
   import StoredImage from './StoredImage.svelte';
   import { settings } from '../settings.svelte';
   import ArtifactChip from '../artifacts/ArtifactChip.svelte';
   import { segments, type Artifact } from '../artifacts/artifacts';
   import { artifactPanel } from '../artifacts/panel.svelte';
-
-  /** Built-in tools (ADR 0051) show here; the edition's slot shows the rest (MCP). */
-  const BUILTIN = new Set(['artifact_create', 'artifact_edit', 'web_fetch']);
+  import { BUILTIN_TOOLS, fromRecord, messagePhase } from '../toolUse';
 
   /** `onOpen` tells the chat which document the user looked at last. */
   let { message, onCancel, onOpen }: { message: Message; onCancel: (id: number) => void; onOpen?: (a: Artifact) => void } = $props();
@@ -39,6 +38,10 @@
   let copied = $state(false);
   let html = $derived(message.role === 'assistant' && !message.artifacts?.length ? renderMarkdown(message.content) : '');
   let finished = $derived(isFinished(message));
+  /** Built-in tools show as pills (ADR 0071); the edition's slot shows the rest (MCP). */
+  let pills = $derived(message.tool_calls?.filter((c) => BUILTIN_TOOLS.has(c.function_name)) ?? []);
+  let others = $derived(message.tool_calls?.filter((c) => !BUILTIN_TOOLS.has(c.function_name)) ?? []);
+  let phase = $derived(messagePhase(message));
   let modelName = $derived.by(() => {
     const m = message.model_id ? models.byId(message.model_id) : undefined;
     const v = m?.variants.find((x) => x.id === message.variant_id);
@@ -109,10 +112,12 @@
   <article class="assistant" aria-label={t('chat.assistant')} aria-busy={!finished}>
     <header>
       <span class="model">{modelName}</span>
-      <span class="status status-{message.status}">
-        {#if !finished}<span class="dot" aria-hidden="true"></span>{/if}
-        {t(`chat.status.${message.status}`)}
-      </span>
+      {#if !phase}
+        <span class="status status-{message.status}">
+          {#if !finished}<span class="dot" aria-hidden="true"></span>{/if}
+          {t(`chat.status.${message.status}`)}
+        </span>
+      {/if}
       {#if message.tokens_per_second && finished && settings.value.expert}
         <span class="meta">{t('chat.speed', { tps: message.tokens_per_second.toLocaleString(getLocale(), { maximumFractionDigits: 1 }), tokens: message.tokens ?? '?' })}</span>
       {/if}
@@ -130,15 +135,14 @@
       </details>
     {/if}
 
-    {#if message.tool_calls?.length}
+    {#if pills.length}
+      <div class="chat-pills">
+        {#each pills as call (call.id)}<ToolPill use={fromRecord(call)} />{/each}
+      </div>
+    {/if}
+    {#if others.length}
       <div class="tools">
-        {#each message.tool_calls as call (call.id)}
-          {#if BUILTIN.has(call.function_name)}
-            <BuiltinToolCall {call} />
-          {:else}
-            <SlotHost name="tool-call" props={{ call }} />
-          {/if}
-        {/each}
+        {#each others as call (call.id)}<SlotHost name="tool-call" props={{ call }} />{/each}
       </div>
     {/if}
 
@@ -154,9 +158,15 @@
           {@html html}
         {/if}
       </div>
-    {:else if !finished}
-      <p class="waiting">{t(`chat.waiting.${message.status}`)}</p>
     {/if}
+
+    {#if message.images?.length}
+      <div class="chat-pills">
+        {#each message.images as img (img.file)}<StoredImage file={img.file} made />{/each}
+      </div>
+    {/if}
+
+    {#if phase}<div class="chat-pills"><StatusPill {phase} /></div>{/if}
 
     {#if message.status === 'failed' || (message.status === 'done' && message.error)}
       <!-- a finished answer with an error ran out of room: its text stays (ADR 0070) -->
@@ -238,9 +248,7 @@
     color: var(--text-faint);
   }
 
-  .status-running,
-  .status-loading_model,
-  .status-queued {
+  .status-running {
     color: var(--busy);
   }
 
@@ -293,11 +301,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-  }
-
-  .waiting {
-    color: var(--text-muted);
-    font-size: var(--text-s);
   }
 
   .error {

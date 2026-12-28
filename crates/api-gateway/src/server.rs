@@ -20,6 +20,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use lokalsi_core::db::Db;
 use lokalsi_core::devices::{Device, Devices};
+use lokalsi_core::jobs::JobStatus;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -803,6 +804,9 @@ pub type TextSink = Box<dyn FnMut(ChatPiece) -> bool + Send>;
 pub enum ChatPiece {
     /// The model reasons before it answers (said once).
     Thinking,
+    /// What the computer does before the answer (ADR 0071); sent only to a client that
+    /// asked with [`ChatRequest::status`].
+    Status(JobStatus),
     Text(String),
     /// The model wants one of the phone's tools (ADR 0051); comes after the text.
     ToolCall {
@@ -885,7 +889,13 @@ async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Response, Api
 async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiError> {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChatEvent>();
     let sink_tx = tx.clone();
-    let sink: TextSink = Box::new(move |piece| sink_tx.send(ChatEvent::Piece(piece)).is_ok());
+    let wants_status = req.status;
+    let sink: TextSink = Box::new(move |piece| {
+        if !wants_status && matches!(piece, ChatPiece::Status(_)) {
+            return !sink_tx.is_closed();
+        }
+        sink_tx.send(ChatEvent::Piece(piece)).is_ok()
+    });
     let backend = Arc::clone(&s.backend);
     let task = tokio::spawn(async move {
         let result = backend
@@ -942,6 +952,9 @@ fn answer_events(
                 }
                 Some(ChatEvent::Piece(ChatPiece::Thinking)) => {
                     (crate::sse::thinking_event(), false)
+                }
+                Some(ChatEvent::Piece(ChatPiece::Status(status))) => {
+                    (crate::sse::status_event(status.as_str()), false)
                 }
                 Some(ChatEvent::Piece(ChatPiece::ToolCall {
                     id,

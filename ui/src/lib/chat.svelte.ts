@@ -49,6 +49,7 @@ export interface ChatModelChoice {
 
 const MODEL_KEY = 'lokalsi.chat-model';
 const WEB_KEY = 'lokalsi.chat-web';
+const IMAGE_KEY = 'lokalsi.chat-image';
 
 /** Installed chat models as `{ modelId, variantId, label }`. */
 export type ChatModelOption = ChatModelChoice & {
@@ -102,6 +103,10 @@ class ChatStore {
   model = $state<ChatModelChoice | null>(readLocal<ChatModelChoice | null>(MODEL_KEY, null));
   /** The globe button: the model may read web pages (`web_fetch`, ADR 0051). Off by default. */
   web = $state(readLocal<boolean>(WEB_KEY, false));
+  /** The picture button: the model may make pictures (`image_create`, ADR 0071). Off by default. */
+  image = $state(readLocal<boolean>(IMAGE_KEY, false));
+  /** This edition makes pictures and an image model is installed: the button shows. */
+  imageReady = $state(false);
   /** The document the user opened last in this chat: the model gets its text for edits. */
   focus = $state<number | null>(null);
   /** Images waiting to go with the next message, as `data:` URIs (ADR 0054). */
@@ -113,6 +118,20 @@ class ChatStore {
   setWeb(on: boolean): void {
     this.web = on;
     writeLocal(WEB_KEY, on);
+  }
+
+  setImage(on: boolean): void {
+    this.image = on;
+    writeLocal(IMAGE_KEY, on);
+  }
+
+  /** Asks again which tools there are (after the installed models changed). */
+  async loadTools(): Promise<void> {
+    try {
+      this.imageReady = (await ipc.getChatTools()).image;
+    } catch {
+      this.imageReady = false;
+    }
   }
 
   setModel(choice: ChatModelChoice | null): void {
@@ -143,7 +162,7 @@ class ChatStore {
   /** Sends `text`; throws command errors (e.g. no model, engine missing) to the caller. */
   /** `model`: the installed choice; a saved choice that is not installed falls back to the default. */
   async send(text: string, model: ChatModelChoice | null = this.model): Promise<void> {
-    const tools = { artifacts: true, web: this.web, focus: this.focus };
+    const tools = { artifacts: true, web: this.web, image: this.image && this.imageReady, focus: this.focus };
     const images = this.attachments;
     const sent = await ipc.chatSend(this.currentId, text, model ?? undefined, tools, images);
     this.attachments = [];

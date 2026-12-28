@@ -27,6 +27,8 @@ export interface WireTurn {
 /** What the `chat_stream` command sends; the last one is always done, cancelled or error. */
 export type ChatEvent =
   | { event: 'thinking' }
+  /** What the computer does before the answer (ADR 0071): `preparing`, `loading_model`, `running`. */
+  | { event: 'status'; status: string }
   | { event: 'token'; text: string }
   | ({ event: 'tool_call' } & ToolCall)
   | { event: 'done' }
@@ -47,6 +49,7 @@ export function chatStream(
   onThinking: () => void = () => undefined,
   /** OpenAI `tools` the phone runs itself (ADR 0051). */
   tools: object[] = [],
+  onStatus: (status: string) => void = () => undefined,
 ): Promise<{ cancelled: boolean; toolCalls: ToolCall[] }> {
   if (!inApp) return Promise.reject({ code: 'not_in_app', message: 'chat_stream' } satisfies MobileError);
   return new Promise((resolve, reject) => {
@@ -54,6 +57,7 @@ export function chatStream(
     const channel = new Channel<ChatEvent>();
     channel.onmessage = (m) => {
       if (m.event === 'thinking') onThinking();
+      else if (m.event === 'status') onStatus(m.status);
       else if (m.event === 'token') onToken(m.text);
       else if (m.event === 'tool_call') toolCalls.push({ id: m.id, name: m.name, arguments: m.arguments });
       else if (m.event === 'done') resolve({ cancelled: false, toolCalls });
@@ -73,8 +77,11 @@ export interface ToolLoop {
   tools: object[];
   /** Runs one call; never throws (a failure is an `error` for the model). */
   run: (call: ToolCall) => Promise<Record<string, unknown>>;
-  /** A tool started (e.g. `web_fetch`: the page shows "Czytam stronę…"). */
-  onCall?: (name: string) => void;
+  /** A tool started: its pill shows (ADR 0071). */
+  onCall?: (call: ToolCall) => void;
+  onResult?: (call: ToolCall, result: Record<string, unknown>) => void;
+  /** The user stopped the answer: `chatCancel()` reaches only a running stream, not a tool. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -88,8 +95,9 @@ export async function chatWithTools(
   onToken: (text: string) => void,
   onThinking: () => void,
   loop: ToolLoop | null,
+  onStatus?: (status: string) => void,
 ): Promise<{ cancelled: boolean }> {
-  if (!loop?.tools.length) return chatStream(messages, model, onToken, onThinking);
+  if (!loop?.tools.length) return chatStream(messages, model, onToken, onThinking, [], onStatus);
   const turns = [...messages];
   for (let round = 0; ; round++) {
     let text = '';
@@ -103,6 +111,7 @@ export async function chatWithTools(
       },
       onThinking,
       last ? [] : loop.tools,
+      onStatus,
     );
     if (r.cancelled || !r.toolCalls.length || last) return { cancelled: r.cancelled };
     turns.push({
@@ -111,10 +120,13 @@ export async function chatWithTools(
       tool_calls: r.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })),
     });
     for (const call of r.toolCalls) {
-      loop.onCall?.(call.name);
+      if (loop.signal?.aborted) return { cancelled: true };
+      loop.onCall?.(call);
       const result = await loop.run(call);
+      loop.onResult?.(call, result);
       turns.push({ role: 'tool', content: JSON.stringify(result), tool_call_id: call.id });
     }
+    if (loop.signal?.aborted) return { cancelled: true };
   }
 }
 
