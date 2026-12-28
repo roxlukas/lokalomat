@@ -28,6 +28,8 @@ enum Script {
     FailEarly,
     /// Fails after two pieces.
     FailLate,
+    /// Thinks until there is no room for the answer (ADR 0070).
+    ThinksTooLong,
     /// Writes until somebody stops it.
     Endless,
     /// Cannot stream: the default `chat_stream` sends the whole answer.
@@ -125,6 +127,10 @@ impl Backend for Fake {
                     sink(ChatPiece::Text("a".into()));
                     sink(ChatPiece::Text("b".into()));
                     Err(ApiError::new(500, "engine_crashed", ""))
+                }
+                Script::ThinksTooLong => {
+                    sink(ChatPiece::Thinking);
+                    Err(ApiError::new(500, "answer_cut", ""))
                 }
                 Script::Endless => {
                     let _guard = SetOnDrop(stopped);
@@ -326,6 +332,14 @@ async fn a_failure_in_the_middle_keeps_what_was_written() {
         Err(ClientError::Api { code, .. }) => assert_eq!(code, "engine_crashed"),
         other => panic!("unexpected: {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn an_answer_without_room_names_the_reason() {
+    let (_gateway, conn, _) = paired(Script::ThinksTooLong).await;
+    let (chunks, result) = stream_chunks(&conn).await;
+    assert_eq!(chunks, [ChatChunk::Thinking]);
+    assert_eq!(result.unwrap_err().code(), "answer_cut");
 }
 
 #[tokio::test]

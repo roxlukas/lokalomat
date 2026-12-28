@@ -810,6 +810,7 @@
       "engine_crashed": "Coś przerwało odpowiedź. Wyślij wiadomość jeszcze raz.",
       "model_files_missing": "Brakuje pliku modelu. Pobierz go ponownie.",
       "engine_error": "Wystąpił błąd. Szczegóły są w logach.",
+      "answer_cut": "Zabrakło miejsca na całą odpowiedź. Poproś o krótszą albo podziel zadanie na części.",
       "context_full": "Rozmowa i narzędzia nie mieszczą się w pamięci modelu. Wyłącz część narzędzi.",
       "interrupted": "Odpowiedź przerwało zamknięcie aplikacji.",
       "engine_install_failed": "Nie udało się przygotować czatu. Sprawdź internet i spróbuj ponownie."
@@ -1078,6 +1079,7 @@
       "bad_token": "Ten kod jest nieaktualny. Pokaż nowy kod na komputerze.",
       "bad_link": "To nie jest kod Lubito.",
       "not_paired": "Najpierw połącz to urządzenie z komputerem.",
+      "answer_cut": "Zabrakło miejsca na całą odpowiedź. Poproś o krótszą albo podziel zadanie na części.",
       "no_model": "Na komputerze brakuje modelu czatu.",
       "no_media_model": "Na komputerze brakuje modelu dla tego trybu.",
       "no_cloning_model": "Na komputerze brakuje modelu z klonowaniem głosu.",

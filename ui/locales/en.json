@@ -810,6 +810,7 @@
       "engine_crashed": "Something interrupted the answer. Send the message again.",
       "model_files_missing": "The model file is missing. Download it again.",
       "engine_error": "An error occurred. Details are in the logs.",
+      "answer_cut": "The answer did not fit. Ask for a shorter one or split the task into parts.",
       "context_full": "The chat and tools don't fit in the model's memory. Turn off some tools.",
       "interrupted": "The answer stopped because the app closed.",
       "engine_install_failed": "Could not get chat ready. Check the internet and try again."
@@ -1078,6 +1079,7 @@
       "bad_token": "This code is out of date. Show a new code on the computer.",
       "bad_link": "This is not a Lubito code.",
       "not_paired": "Connect this device to a computer first.",
+      "answer_cut": "The answer did not fit. Ask for a shorter one or split the task into parts.",
       "no_model": "The computer has no chat model.",
       "no_media_model": "The computer has no model for this mode.",
       "no_cloning_model": "The computer has no voice cloning model.",

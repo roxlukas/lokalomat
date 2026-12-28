@@ -45,6 +45,8 @@ pub mod error_codes {
     pub const INTERRUPTED: &str = "interrupted";
     /// Prompt (history + tool descriptions) does not fit the context window.
     pub const CONTEXT_FULL: &str = "context_full";
+    /// The answer ran out of room before its end (ADR 0070); its text is kept.
+    pub const ANSWER_CUT: &str = "answer_cut";
     /// A system library is missing (ADR 0017); the detail is the apt package.
     pub const MISSING_LIBRARY: &str = "engine_missing_library";
     /// The decision request is malformed (ADR 0024).
@@ -285,6 +287,23 @@ pub fn context_for(tools: &[serde_json::Value]) -> u32 {
     need.next_power_of_two().clamp(DEFAULT_CTX, MAX_TOOLS_CTX)
 }
 
+/// Context window whose f16 cache fits in the memory the catalog estimate already
+/// sets aside for a guessed 8k one (ADR 0070). Models with a small real cache
+/// (sliding window, hybrid) get a longer chat without taking memory from other
+/// models. Without a measured cache: [`DEFAULT_CTX`].
+fn reserved_ctx(model_mb: u64, measured_kv_per_1k: Option<u64>) -> u32 {
+    let Some(kv) = measured_kv_per_1k else {
+        return DEFAULT_CTX;
+    };
+    let reserved = kv_per_1k_mb(model_mb) * ESTIMATE_CTX_TOKENS / 1024;
+    let tokens = (reserved * 1024 / kv.max(1)).min(u64::from(MAX_TOOLS_CTX)) as u32;
+    if tokens < DEFAULT_CTX {
+        return DEFAULT_CTX;
+    }
+    // Round down to a power of two.
+    1 << (31 - tokens.leading_zeros())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EngineState {
@@ -410,10 +429,16 @@ pub struct SlotView {
 
 impl LoadRequest {
     /// Context window for this load when `tools` are offered: the user's
-    /// choice, otherwise what the tools need, capped by free memory.
+    /// choice, otherwise what the tools need or what the model's memory
+    /// estimate already pays for ([`reserved_ctx`]), capped by free memory.
     pub fn context(&self, tools: &[serde_json::Value]) -> u32 {
         self.ctx_size
-            .unwrap_or_else(|| context_for(tools).min(self.ctx_limit))
+            .unwrap_or_else(|| {
+                let kv = measured_kv_per_1k_mb(&self.path);
+                context_for(tools)
+                    .max(reserved_ctx(self.memory_estimate_mb, kv))
+                    .min(self.ctx_limit)
+            })
             .max(MIN_CTX)
     }
 }
@@ -1677,7 +1702,8 @@ impl EngineService {
             content.push_str(&out.content);
             reasoning.push_str(&out.reasoning);
 
-            if out.cancelled || out.tool_calls.is_empty() || tools.is_empty() {
+            // Tool calls of an answer that ran out of room are incomplete.
+            if out.cancelled || out.is_cut() || out.tool_calls.is_empty() || tools.is_empty() {
                 last = Some(out);
                 break;
             }
@@ -1921,7 +1947,9 @@ impl EngineService {
         } else {
             MessageStatus::Done
         };
-        self.update_message(message_id, status, None);
+        // The text stays; the chat says under it that it is not the whole answer.
+        let note = out.is_cut().then_some(error_codes::ANSWER_CUT);
+        self.update_message(message_id, status, note);
     }
 
     // --- one-shot completions (pipelines, phone; M5) ------------------------------------
@@ -2118,6 +2146,7 @@ impl EngineService {
         tracing::info!(
             tokens = ?out.tokens,
             elapsed_ms = started.elapsed().as_millis() as u64,
+            finish_reason = out.finish_reason.as_deref().unwrap_or("-"),
             "completion finished"
         );
         tracing::debug!(answer = %lokalsi_core::logging::loggable_content(&out.content), "completion answer");
@@ -2601,6 +2630,11 @@ mod tests {
                 kv_compact: true
             }
         );
+        // Muse Glimmer 1.5 30B (19 226 MB, 16 MB per 1k): 32k costs less than the
+        // 8k cache in its estimate. A dense model and an unknown one keep 8k.
+        assert_eq!(reserved_ctx(19_226, Some(16)), MAX_TOOLS_CTX);
+        assert_eq!(reserved_ctx(1_700, Some(135)), DEFAULT_CTX);
+        assert_eq!(reserved_ctx(19_226, None), DEFAULT_CTX);
         // Without a budget the default stays.
         assert_eq!(
             ctx_plan_measured(None, 23_490, MAX_SERVER_CTX, Some(28)).ctx_limit,
@@ -2763,6 +2797,112 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.0, error_codes::ENGINE_MISSING);
         assert!(primary.loaded().is_none());
+    }
+
+    /// A model server whose answers all run out of room in the middle of a tool
+    /// call (ADR 0070). Returns its port and the number of requests it got.
+    async fn cut_server() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = vec![0u8; 65536];
+                let _ = socket.read(&mut buf).await;
+                let events = [
+                    r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#,
+                    r#"{"choices":[{"delta":{"content":"Oto gra."}}]}"#,
+                    r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"artifact_create","arguments":"{\"title\":\"Tet"}}]}}]}"#,
+                    r#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#,
+                    "[DONE]",
+                ];
+                let mut reply = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".to_owned();
+                for e in events {
+                    reply.push_str(&format!("data: {e}\n\n"));
+                }
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (port, asked)
+    }
+
+    #[tokio::test]
+    async fn an_answer_without_room_keeps_its_text_and_runs_no_half_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = service(dir.path());
+        s.db.conn()
+            .execute(
+                "INSERT INTO installed_engines (engine_id, build_id, version, backend, dir, installed_at)
+                 VALUES ('llama-cpp', 'win-cuda13', 'v1.2.0', 'cuda', ?1, 0)",
+                params![dir.path().join("engines").to_string_lossy()],
+            )
+            .unwrap();
+        let (port, asked) = cut_server().await;
+        let req = LoadRequest {
+            model_id: "m".into(),
+            variant_id: "v".into(),
+            name: "M".into(),
+            path: dir.path().join("missing.gguf"),
+            memory_estimate_mb: 100,
+            supports_tools: true,
+            ctx_size: None,
+            ctx_limit: DEFAULT_CTX,
+            kv_compact: false,
+            projector: None,
+            ngram_table: false,
+            min_engine_version: None,
+            moe: false,
+            weights_fit_gpu: true,
+        };
+        {
+            let mut inner = s.lock();
+            inner.server = Some(RunningServer::listening(port));
+            inner.loaded = Some(LoadedModel {
+                model_id: "m".into(),
+                variant_id: "v".into(),
+                name: "M".into(),
+                memory_estimate_mb: 100,
+                since: 0,
+                ctx: DEFAULT_CTX,
+                kv_compact: false,
+            });
+        }
+        let chats = Chats::new(&s.db);
+        let session = chats.create_session("t").unwrap();
+        chats
+            .add_message(session.id, Role::User, "tetris", None, MessageStatus::Done)
+            .unwrap();
+        let reply = chats
+            .add_message(
+                session.id,
+                Role::Assistant,
+                "",
+                Some(("m", "v")),
+                MessageStatus::Queued,
+            )
+            .unwrap();
+        let params = ChatParams {
+            builtin: builtin::BuiltinTools {
+                artifacts: true,
+                ..Default::default()
+            },
+            ..ChatParams::default()
+        };
+        Arc::clone(&s).run_chat(reply.id, req, params).await;
+        let m = chats.message(reply.id).unwrap().unwrap();
+        assert_eq!(m.status, MessageStatus::Done);
+        assert_eq!(m.content, "Oto gra.");
+        assert_eq!(m.reasoning, "hmm");
+        assert_eq!(m.error.as_deref(), Some(error_codes::ANSWER_CUT));
+        assert_eq!(
+            asked.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the half-written tool call was not run"
+        );
     }
 
     #[tokio::test]

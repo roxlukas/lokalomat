@@ -107,6 +107,26 @@ describe('streamed chat with the computer', () => {
     expect(pieces).toEqual(['Sprawdzam. ', 'Gotowe']);
   });
 
+  it('keeps the text of an answer that ran out of room and says so', async () => {
+    const { chatWithTools } = await load();
+    const { describe: message } = await import('./api');
+    const pieces: string[] = [];
+    let ran = 0;
+    const done = chatWithTools([{ role: 'user', content: 'tetris' }], null, (t) => pieces.push(t), () => undefined, {
+      tools: [{ type: 'function', function: { name: 'artifact_create' } }],
+      run: async () => ({ ran: ++ran }),
+    });
+    channel?.onmessage({ event: 'thinking' });
+    channel?.onmessage({ event: 'token', text: 'Oto gra' });
+    channel?.onmessage({ event: 'error', code: 'answer_cut', message: '' });
+    const error = await done.catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'answer_cut' });
+    expect(message(error)).not.toBe(message({ code: 'something_else' }));
+    expect(pieces).toEqual(['Oto gra']);
+    expect(ran).toBe(0);
+    expect(invoked).toHaveLength(1);
+  });
+
   it('asks the phone to stop the answer', async () => {
     const { chatCancel } = await load();
     await chatCancel();

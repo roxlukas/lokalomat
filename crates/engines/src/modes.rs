@@ -20,7 +20,7 @@ use lokalsi_core::library::Library;
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
-use crate::llama::{ChatMessage, ChatParams};
+use crate::llama::{ChatMessage, ChatOutcome, ChatParams};
 use crate::queue::{DecisionRequest, JobQueue};
 use crate::service::{
     EngineService, LoadRequest, MAX_SERVER_CTX, MAX_TOOLS_CTX, SlotView, Upstream, chosen_ctx,
@@ -413,13 +413,30 @@ impl ModeRunner {
         progress: &mut dyn Progress,
         cancel: &CancellationToken,
     ) -> Result<(String, String), ModeError> {
-        self.chat_stream(messages, model, params, progress, cancel, &mut |_| {})
-            .await
+        let (answer, name, out) = self
+            .answer(messages, model, params, progress, cancel, &mut |_| {})
+            .await?;
+        if answer.is_empty() {
+            // A thinking model can use the whole answer limit before it answers.
+            let detail = if out.is_cut() {
+                "the answer limit was used up before the answer"
+            } else {
+                "empty answer"
+            };
+            return Err(ModeError::new(
+                crate::service::job_errors::NO_RESULT,
+                detail,
+            ));
+        }
+        Ok((answer, name))
     }
 
     /// [`Self::chat`] that reports the answer to `on_piece` while it is written:
     /// [`Piece::Thinking`] once when the model starts to reason (the reasoning
     /// itself is left out), then the text. Returns the whole answer too.
+    ///
+    /// An answer that ran out of room ends with the error `answer_cut` after its
+    /// pieces (ADR 0070): the reader keeps the text and can say what happened.
     pub async fn chat_stream(
         &self,
         messages: &[ChatMessage],
@@ -429,6 +446,25 @@ impl ModeRunner {
         cancel: &CancellationToken,
         on_piece: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<(String, String), ModeError> {
+        let (answer, name, out) = self
+            .answer(messages, model, params, progress, cancel, on_piece)
+            .await?;
+        for call in calls_at_end(&answer, &out)? {
+            on_piece(Piece::ToolCall(call));
+        }
+        Ok((answer, name))
+    }
+
+    /// One answer: its text without the reasoning, the model's name and how it ended.
+    async fn answer(
+        &self,
+        messages: &[ChatMessage],
+        model: Option<&ModelRef>,
+        params: &ChatParams,
+        progress: &mut dyn Progress,
+        cancel: &CancellationToken,
+        on_piece: &mut (dyn FnMut(Piece<'_>) + Send),
+    ) -> Result<(String, String, ChatOutcome), ModeError> {
         let load = self.load_request(model)?;
         // Images need a model that sees (ADR 0054); the phone hides the button otherwise.
         if load.projector.is_none() && messages.iter().any(|m| !m.images.is_empty()) {
@@ -465,22 +501,7 @@ impl ModeRunner {
             on_piece(Piece::Text(&tail));
         }
         let answer = strip_think(&out.content);
-        for call in &out.tool_calls {
-            on_piece(Piece::ToolCall(call));
-        }
-        if answer.is_empty() && out.tool_calls.is_empty() {
-            // A thinking model can use the whole answer limit before it answers.
-            let detail = if out.finish_reason.as_deref() == Some("length") {
-                "the answer limit was used up before the answer"
-            } else {
-                "empty answer"
-            };
-            return Err(ModeError::new(
-                crate::service::job_errors::NO_RESULT,
-                detail,
-            ));
-        }
-        Ok((answer, load.name))
+        Ok((answer, load.name, out))
     }
 }
 
@@ -593,7 +614,28 @@ impl ModeRunner {
     }
 }
 
-/// Drops a leading `<think>…</think>` block some models put in the content.
+/// The client's tools to run after a streamed answer, or why it is not a whole
+/// answer: `answer_cut` when it ran out of room (its last tool call is then
+/// incomplete, ADR 0070), `no_result` when the model said nothing.
+fn calls_at_end<'a>(
+    answer: &str,
+    out: &'a ChatOutcome,
+) -> Result<&'a [crate::llama::ToolCall], ModeError> {
+    if out.is_cut() {
+        return Err(ModeError::new(
+            error_codes::ANSWER_CUT,
+            "the context window or the answer limit is full",
+        ));
+    }
+    if answer.is_empty() && out.tool_calls.is_empty() {
+        return Err(ModeError::new(
+            crate::service::job_errors::NO_RESULT,
+            "empty answer",
+        ));
+    }
+    Ok(&out.tool_calls)
+}
+
 /// What a streamed answer reports while it is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Piece<'a> {
@@ -696,6 +738,7 @@ impl ThinkFilter {
     }
 }
 
+/// Drops a leading `<think>…</think>` block some models put in the content.
 pub fn strip_think(text: &str) -> String {
     let t = text.trim();
     if let Some(rest) = t.strip_prefix("<think>")
@@ -714,6 +757,34 @@ mod tests {
     fn think_blocks_are_removed() {
         assert_eq!(strip_think("<think>hmm</think>\n Wynik"), "Wynik");
         assert_eq!(strip_think(" Wynik "), "Wynik");
+    }
+
+    #[test]
+    fn an_answer_that_ran_out_of_room_says_so() {
+        let call = crate::llama::ToolCall {
+            id: "c1".into(),
+            name: "artifact_create".into(),
+            arguments: r#"{"title":"Tetris","content":"<!doctype"#.into(),
+        };
+        let end = |reason: &str, calls: &[crate::llama::ToolCall]| ChatOutcome {
+            finish_reason: Some(reason.into()),
+            tool_calls: calls.to_vec(),
+            ..ChatOutcome::default()
+        };
+        let code = |answer: &str, out: &ChatOutcome| {
+            calls_at_end(answer, out)
+                .map(<[_]>::len)
+                .map_err(|e| e.code)
+        };
+        let cut = Err("answer_cut".to_owned());
+        // Only reasoning (the reported case), half a text, half a tool call.
+        assert_eq!(code("", &end("length", &[])), cut);
+        assert_eq!(code("Oto gra", &end("length", &[])), cut);
+        assert_eq!(code("", &end("length", std::slice::from_ref(&call))), cut);
+        // Whole answers stay as they were.
+        assert_eq!(code("Oto gra", &end("stop", &[])), Ok(0));
+        assert_eq!(code("", &end("tool_calls", &[call])), Ok(1));
+        assert_eq!(code("", &end("stop", &[])), Err("no_result".to_owned()));
     }
 
     fn filtered(pieces: &[&str]) -> String {

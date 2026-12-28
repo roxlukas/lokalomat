@@ -207,6 +207,7 @@ const KNOWN = [
   'bad_token',
   'bad_link',
   'not_paired',
+  'answer_cut',
   'no_model',
   'no_media_model',
   'no_cloning_model',

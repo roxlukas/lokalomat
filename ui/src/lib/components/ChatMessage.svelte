@@ -158,7 +158,8 @@
       <p class="waiting">{t(`chat.waiting.${message.status}`)}</p>
     {/if}
 
-    {#if message.status === 'failed'}
+    {#if message.status === 'failed' || (message.status === 'done' && message.error)}
+      <!-- a finished answer with an error ran out of room: its text stays (ADR 0070) -->
       <p class="error" role="alert">{errorText}</p>
     {/if}
 

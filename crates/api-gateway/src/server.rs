@@ -819,6 +819,10 @@ enum ChatEvent {
     End(Result<String, ApiError>),
 }
 
+/// How often a silent answer tells the phone that it is still coming (ADR 0070);
+/// the phone waits 5 minutes.
+const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(15);
+
 /// Stops the task of a streamed answer when its response is dropped (the phone
 /// pressed stop or lost the connection), and with it the model.
 struct AbortOnDrop(tokio::task::AbortHandle);
@@ -897,16 +901,40 @@ async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiE
         Some(event) => event,
         None => return Err(ApiError::new(500, "error", "the answer task ended")),
     };
+    let stream = answer_events(rx, guard, first, KEEP_ALIVE_EVERY);
+    Ok((
+        [(header::CONTENT_TYPE, crate::sse::CONTENT_TYPE)],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}
+
+/// The events of a streamed answer from `first` on, with a keep-alive after every
+/// `quiet` without one.
+fn answer_events(
+    rx: tokio::sync::mpsc::UnboundedReceiver<ChatEvent>,
+    guard: AbortOnDrop,
+    first: ChatEvent,
+    quiet: Duration,
+) -> impl futures_util::Stream<Item = Result<Bytes, std::convert::Infallible>> {
     // `calls`: tool calls sent so far, for their index and the finish reason.
-    let stream = futures_util::stream::unfold(
+    futures_util::stream::unfold(
         (rx, guard, Some(first), false, 0usize),
-        |(mut rx, guard, pending, done, mut calls)| async move {
+        move |(mut rx, guard, pending, done, mut calls)| async move {
             if done {
                 return None;
             }
             let event = match pending {
                 Some(event) => Some(event),
-                None => rx.recv().await,
+                // The model can think or write a document for minutes without a
+                // piece to send; the phone gives up on a silent computer.
+                None => match tokio::time::timeout(quiet, rx.recv()).await {
+                    Ok(event) => event,
+                    Err(_) => {
+                        let chunk = Bytes::from_static(crate::sse::KEEP_ALIVE.as_bytes());
+                        return Some((Ok(chunk), (rx, guard, None, false, calls)));
+                    }
+                },
             };
             let (chunk, done) = match event {
                 Some(ChatEvent::Piece(ChatPiece::Text(text))) => {
@@ -938,12 +966,7 @@ async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiE
                 (rx, guard, None, done, calls),
             ))
         },
-    );
-    Ok((
-        [(header::CONTENT_TYPE, crate::sse::CONTENT_TYPE)],
-        Body::from_stream(stream),
     )
-        .into_response())
 }
 
 pub async fn file_response(path: PathBuf, content_type: &str) -> Result<Response, ApiError> {
@@ -1027,4 +1050,40 @@ pub fn lan_ip() -> Option<IpAddr> {
     socket.connect("192.0.2.1:9").ok()?;
     let ip = socket.local_addr().ok()?.ip();
     (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::StreamExt;
+
+    #[tokio::test]
+    async fn a_silent_answer_keeps_the_phone_waiting() {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let _ = tx.send(ChatEvent::Piece(ChatPiece::Text("Gotowe".into())));
+            let _ = tx.send(ChatEvent::End(Ok("M".into())));
+        });
+        let guard = AbortOnDrop(task.abort_handle());
+        let first = ChatEvent::Piece(ChatPiece::Thinking);
+        let chunks: Vec<Bytes> = answer_events(rx, guard, first, Duration::from_millis(20))
+            .map(|c| c.unwrap())
+            .collect()
+            .await;
+        assert_eq!(chunks[1], crate::sse::KEEP_ALIVE);
+        // The phone reads the same answer as without them.
+        let mut parser = crate::sse::SseParser::default();
+        let items: Vec<_> = chunks.iter().flat_map(|c| parser.push(c)).collect();
+        use crate::sse::SseItem;
+        assert_eq!(
+            items,
+            [
+                SseItem::Thinking,
+                SseItem::Text("Gotowe".into()),
+                SseItem::Model("M".into()),
+                SseItem::Done
+            ]
+        );
+    }
 }
