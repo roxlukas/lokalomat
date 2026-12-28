@@ -159,6 +159,7 @@ fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         chat::delete_session,
         chat::chat_send,
         chat::get_chat_image,
+        chat::get_chat_tools,
         chat::chat_cancel,
         chat::save_text,
         chat::get_model_params,

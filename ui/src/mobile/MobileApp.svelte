@@ -51,7 +51,11 @@
   import { allArtifacts, focusNote, marker, plainText, plainTurns, type Artifact } from '../lib/artifacts/artifacts';
   import { source } from './source.svelte';
   import { MAX_SHARED_CHARS, share, sharedQuestion, takeShared, type SharedItem, type SharedQuestion } from './share.svelte';
-  import Spinner from './Spinner.svelte';
+  import AnswerExtras from './AnswerExtras.svelte';
+  import { pictureMaker } from './imageTool';
+  import { endTool, hasAnswer, settleTools, startTool } from './toolPills';
+  import StatusPill from '../lib/components/StatusPill.svelte';
+  import type { ChatPhase } from '../lib/toolUse';
 
   const WEB_KEY = 'lokalsi.mobile.web';
   const TABS = ['chat', 'record', 'voice', 'image', 'music', 'decision', 'gallery'] as const;
@@ -74,10 +78,10 @@
   let input = $state('');
   /** The computer is writing an answer (the stop button shows). */
   let answering = $state(false);
-  /** The model reasons before it answers (says so until the first piece). */
-  let thinking = $state(false);
-  /** A tool of the phone runs for the computer's model (ADR 0051): `web_fetch` reads a page. */
-  let toolRunning = $state<string | null>(null);
+  /** The status pill (ADR 0071); null while the answer is written or a tool runs (it has its own pill). */
+  let phase = $state<ChatPhase | null>(null);
+  /** Stops a tool of the running answer (`chatCancel` stops only the computer's writing). */
+  let stopTools = new AbortController();
   /** The globe button: the computer's model may read web pages through the phone (ADR 0051). */
   let web = $state(readLocal<boolean>(WEB_KEY, false) === true);
   /** The document the user opened last: the model gets its text for edits. */
@@ -179,7 +183,7 @@
     chats.startNew();
     error = '';
     answering = true;
-    toolRunning = item.kind === 'url' ? 'web_fetch' : null;
+    phase = item.kind === 'url' ? 'reading' : 'waiting';
     let question: SharedQuestion;
     try {
       question = await sharedQuestion(item, MAX_SHARED_CHARS);
@@ -188,7 +192,7 @@
       return;
     } finally {
       answering = false;
-      toolRunning = null;
+      phase = null;
     }
     await send(question);
   }
@@ -208,6 +212,7 @@
     try {
       const info = await api.info();
       modes = info.modes;
+      phone.images = info.modes.includes('image');
       phone.expert = info.expert === true;
       phone.pro = info.pro === true;
       phone.free = info.free === true;
@@ -301,6 +306,7 @@
       chats.startNew();
       online = null;
       modes = [];
+      phone.images = false;
       status = await api.computerSelect(value).catch(() => status);
       await refreshComputers();
     }
@@ -310,6 +316,7 @@
   /** A computer was forgotten in the settings: reload what depends on it. */
   async function computersChanged() {
     phone.tools = [];
+    phone.images = false;
     forgetComputerTools();
     status = await api.status();
     await refreshComputers();
@@ -366,13 +373,14 @@
     chats.save();
     const id = chats.currentId;
     answering = true;
-    thinking = false;
+    phase = 'waiting';
+    const stop = (stopTools = new AbortController());
     const asked: Turn[] = [...chats.messages];
     // The answer's bubble is empty until the first piece arrives.
     chats.messages = [...asked, { role: 'assistant', content: '' }];
     const answer = asked.length;
     // A shared item wants a plain summary, not a document (ADR 0054): no tools for it.
-    const names: ToolName[] = shared ? [] : ['artifact_create', 'artifact_edit', ...(web ? (['web_fetch'] as const) : [])];
+    const names: ToolName[] = shared ? [] : ['artifact_create', 'artifact_edit', ...(web ? (['web_fetch'] as const) : []), ...(phone.images && phone.imagesOn ? (['image_create'] as const) : [])];
     // The computer's MCP tools (Pro, ADR 0051) when the plug button is on.
     const mcp = !shared && phone.toolsOn ? await computerTools() : [];
     const note = focusNote(asked, focusId);
@@ -380,48 +388,60 @@
     // The newest images go along when the model sees them (ADR 0054).
     // A shared image goes even before the model list says it sees: the computer answers `no_vision` if not.
     const wire = chatVision || kept.length ? await withImages(plain, asked, note ? 1 : 0) : plain;
+    // The user may have opened another chat meanwhile: pieces, documents and pictures belong to this one.
+    const mine = () => (chats.currentId === id ? chats.messages[answer] : undefined);
     await run(async () => {
       try {
         await chatWithTools(
           wire,
           chatModel || null,
           (piece) => {
-            // The user may have opened another chat meanwhile: the pieces belong to this one.
-            if (chats.currentId !== id) return;
-            toolRunning = null;
-            const bubble = chats.messages[answer];
+            phase = null;
+            const bubble = mine();
             if (bubble) bubble.content += piece;
           },
-          () => (thinking = true),
+          () => (phase = 'thinking'),
           {
             tools: [...openAiTools(names), ...mcpOpenAi(mcp)],
-            onCall: (name) => (toolRunning = name),
+            signal: stop.signal,
+            onCall: (call) => {
+              phase = null;
+              const bubble = mine();
+              if (bubble) startTool(bubble, call);
+            },
+            onResult: (call, result) => {
+              phase = 'thinking';
+              const bubble = mine();
+              if (bubble) endTool(bubble, call.id, result);
+            },
             run: (call) =>
               runTool(call.name, call.arguments, {
                 turns: () => $state.snapshot(chats.messages),
                 addArtifact: (artifact: Artifact) => {
                   // The document goes with the answer; a marker keeps its place (ADR 0049).
-                  if (chats.currentId !== id) return;
-                  const bubble = chats.messages[answer];
+                  const bubble = mine();
                   if (!bubble) return;
                   bubble.artifacts = [...(bubble.artifacts ?? []), artifact];
                   bubble.content += marker(bubble.artifacts.length - 1);
                   focusId = artifact.id ?? null;
                   chats.save();
                 },
+                makeImage: pictureMaker(mine, stop.signal, () => chats.save()),
                 other: (name, args) => callComputerTool(mcp, name, args, (tool, a) => consent.ask(tool, a)),
               }),
           },
+          (s) => (phase = s === 'preparing' || s === 'loading_model' || s === 'queued' ? s : 'thinking'),
         );
       } finally {
         if (chats.currentId === id) {
+          const bubble = chats.messages[answer];
+          if (bubble) settleTools(bubble);
           // An answer that never started leaves an empty bubble: drop it.
-          if (!chats.messages[answer]?.content) chats.messages = chats.messages.slice(0, answer);
+          if (!hasAnswer(bubble)) chats.messages = chats.messages.slice(0, answer);
           chats.save();
         }
         answering = false;
-        thinking = false;
-        toolRunning = null;
+        phase = null;
       }
     });
   }
@@ -433,6 +453,7 @@
 
   function stopChat() {
     consent.answer(false);
+    stopTools.abort();
     void chatCancel().catch(() => undefined);
   }
 
@@ -617,20 +638,18 @@
         <div class="chat-stream" aria-live="polite" use:follow>
           {#each chats.messages as m, i (i)}
             <!-- an empty reply is shown as the status line below, not as an empty bubble -->
-            {#if m.role !== 'assistant' || m.content}
+            {#if m.role !== 'assistant' || hasAnswer(m)}
               <p class="who {m.role}">{m.role === 'user' ? t('chat.you') : (status.computer_name ?? t('mobile.pair.computer'))}</p>
+              {#if m.role === 'assistant'}<AnswerExtras turn={m} part="tools" />{/if}
               <div class="msg {m.role}">
                 {#if m.role === 'assistant'}<AnswerBody content={m.content} artifacts={m.artifacts} all={everyArtifact} onOpen={(a) => (focusId = a.id ?? null)} />{:else}{#if m.images?.length}<span class="msg-images">{#each m.images as img (img)}<StoredImage file={img} load={readImage} />{/each}</span>{/if}{m.label ?? m.content}{/if}
               </div>
-              {#if m.role === 'assistant' && !(answering && i === chats.messages.length - 1)}<AnswerActions answer={plainText(m.content, m.artifacts)} where={status.computer_name ?? 'computer'} />{/if}
+              {#if m.role === 'assistant'}<AnswerExtras turn={m} part="images" />{/if}
+              {#if m.role === 'assistant' && m.content && !(answering && i === chats.messages.length - 1)}<AnswerActions answer={plainText(m.content, m.artifacts)} where={status.computer_name ?? 'computer'} />{/if}
             {/if}
           {/each}
           <ConsentCard />
-          {#if answering && !consent.pending && (toolRunning || !chats.messages[chats.messages.length - 1]?.content)}
-            <p class="chat-status" role="status">
-              <Spinner />{toolRunning === 'web_fetch' ? t('mobile.local.reading') : thinking || toolRunning ? t('mobile.thinking') : t('mobile.working')}
-            </p>
-          {/if}
+          {#if answering && phase && !consent.pending}<div class="chat-pills"><StatusPill {phase} /></div>{/if}
         </div>
         <ChatComposer
           bind:value={input}
@@ -671,6 +690,18 @@
             <button type="button" class="round" aria-pressed={web} aria-label={t('mobile.local.web')} title={t('mobile.local.web')} onclick={toggleWeb}>
               <Globe size={24} aria-hidden="true" />
             </button>
+            {#if phone.images}
+              <button
+                type="button"
+                class="round"
+                aria-pressed={phone.imagesOn}
+                aria-label={t('chat.pictures')}
+                title={phone.imagesOn ? t('chat.picturesOn') : t('chat.picturesOff')}
+                onclick={() => (phone.imagesOn = !phone.imagesOn)}
+              >
+                <PaintBrush size={24} aria-hidden="true" />
+              </button>
+            {/if}
           {/snippet}
         </ChatComposer>
       {:else if tab === 'record'}

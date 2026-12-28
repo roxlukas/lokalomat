@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use lokalsi_core::jobs::JobStatus;
 use serde::{Deserialize, Serialize};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -78,6 +79,12 @@ pub struct ToolCallRecord {
     pub result: Option<String>,
     #[serde(default)]
     pub duration_ms: Option<u64>,
+    /// What a long tool does now (`image_create`: the image job's status, ADR 0071).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<JobStatus>,
+    /// 0–1 of the current stage, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f64>,
 }
 
 /// The user's answer to a consent prompt.

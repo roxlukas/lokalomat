@@ -110,6 +110,9 @@ pub struct Reply {
 pub enum ChatChunk {
     /// The model reasons before it answers.
     Thinking,
+    /// What the computer does before the answer: `preparing`, `loading_model`, `running`
+    /// (ADR 0071). Older computers do not say.
+    Status(String),
     Text(String),
     /// The model wants one of the phone's tools (ADR 0051); comes after the text.
     ToolCall {
@@ -426,6 +429,7 @@ impl Connection {
                     model: model.map(str::to_owned),
                     stream: false,
                     tools: Vec::new(),
+                    status: false,
                 }),
                 JOB_TIMEOUT,
             )
@@ -452,6 +456,7 @@ impl Connection {
             model: model.map(str::to_owned),
             stream: true,
             tools,
+            status: true,
         })
         .map_err(|e| ClientError::Decode(e.to_string()))?;
         let (mut sender, conn) = self.open().await?;
@@ -488,8 +493,10 @@ impl Connection {
             return Ok(());
         }
         let mut parser = crate::sse::SseParser::default();
+        // While the engine installs or the model loads, silence is normal (ADR 0071).
+        let mut idle = JOB_TIMEOUT;
         loop {
-            let frame = tokio::time::timeout(STREAM_IDLE, body.frame())
+            let frame = tokio::time::timeout(idle, body.frame())
                 .await
                 .map_err(|_| ClientError::Timeout)?;
             let Some(frame) = frame else {
@@ -501,7 +508,11 @@ impl Connection {
                 continue;
             };
             for item in parser.push(data) {
+                if !matches!(item, crate::sse::SseItem::Status(_)) {
+                    idle = STREAM_IDLE;
+                }
                 match item {
+                    crate::sse::SseItem::Status(s) => on_chunk(ChatChunk::Status(s)),
                     crate::sse::SseItem::Text(text) => on_chunk(ChatChunk::Text(text)),
                     crate::sse::SseItem::Thinking => on_chunk(ChatChunk::Thinking),
                     crate::sse::SseItem::ToolCall {

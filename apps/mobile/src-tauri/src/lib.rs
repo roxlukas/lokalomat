@@ -280,6 +280,10 @@ async fn chat(
 pub enum ChatEvent {
     /// The model reasons before it answers (said once; the reasoning is not sent).
     Thinking,
+    /// What the computer does before the answer (ADR 0071): `preparing`, `loading_model`, `running`.
+    Status {
+        status: String,
+    },
     /// A piece of the answer.
     Token {
         text: String,
@@ -326,6 +330,7 @@ async fn chat_stream(
     let mut on_text = |chunk: ChatChunk| {
         let event = match chunk {
             ChatChunk::Thinking => ChatEvent::Thinking,
+            ChatChunk::Status(status) => ChatEvent::Status { status },
             ChatChunk::Text(text) => {
                 pieces += 1;
                 ChatEvent::Token { text }

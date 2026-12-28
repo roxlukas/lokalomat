@@ -6,6 +6,7 @@
  * the chat on the phone only.
  */
 import { renderMarkdown } from '../markdown';
+import type { ToolUse } from '../toolUse';
 
 /** One version of a document the model made (ADR 0049–0051). */
 export interface Artifact {
@@ -23,6 +24,8 @@ export interface Turn {
   role: 'user' | 'assistant' | 'system';
   content: string;
   artifacts?: Artifact[];
+  /** Tools the answer used (ADR 0071). */
+  tools?: ToolUse[];
 }
 
 /** How the viewer saves files on this device; without them, a browser download / print. */
@@ -79,7 +82,19 @@ export function plainText(content: string, artifacts: Artifact[] = []): string {
 
 /** Turns as the model (or the computer) gets them: plain text, no artifact data. */
 export function plainTurns(messages: Turn[]): Turn[] {
-  return messages.map((m) => ({ role: m.role, content: m.artifacts?.length ? plainText(m.content, m.artifacts) : m.content.replace(MARKER, '') }));
+  return messages.map((m) => {
+    const text = m.artifacts?.length ? plainText(m.content, m.artifacts) : m.content.replace(MARKER, '');
+    return { role: m.role, content: [text, ...toolLabels(m, !text.trim())].filter(Boolean).join('\n\n') };
+  });
+}
+
+/**
+ * `[IMG: a red fox]` for each picture an answer made (ADR 0071), as on the computer. An
+ * answer without any text says at least which tools it used: a turn must not be empty.
+ */
+function toolLabels(m: Turn, empty: boolean): string[] {
+  const pictures = (m.tools ?? []).filter((u) => u.name === 'image_create' && u.state === 'done').map((u) => `[IMG: ${u.detail ?? ''}]`);
+  return pictures.length || !empty ? pictures : (m.tools ?? []).map((u) => `[${u.name}]`);
 }
 
 /**

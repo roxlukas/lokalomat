@@ -468,7 +468,7 @@ export interface Message {
   /** Draft tokens proposed and accepted (speculative decoding, ADR 0044). */
   draft_n?: number | null;
   draft_accepted?: number | null;
-  /** Images the user attached (ADR 0054). */
+  /** Images the user attached (ADR 0054) or the answer made (ADR 0071). */
   images?: ChatImage[];
 }
 
@@ -498,6 +498,8 @@ export type ToolCallStatus = 'pending' | 'running' | 'done' | 'error' | 'denied'
 export interface ChatTools {
   artifacts: boolean;
   web: boolean;
+  /** `image_create`: the picture button (ADR 0071). */
+  image: boolean;
   focus: number | null;
 }
 
@@ -511,6 +513,9 @@ export interface ToolCallRecord {
   status: ToolCallStatus;
   result: string | null;
   duration_ms: number | null;
+  /** The picture's job while `image_create` runs (ADR 0071). */
+  stage?: string;
+  progress?: number;
 }
 
 // --- MCP (M2b) ---------------------------------------------------------------
@@ -1116,6 +1121,8 @@ export const ipc = {
       tools: tools ?? null,
       images: images?.length ? images : null,
     }),
+  /** Chat tools that depend on the edition and the installed models (ADR 0071). */
+  getChatTools: () => call<{ image: boolean }>('get_chat_tools'),
   /** A stored chat image as a `data:` URI (ADR 0054). */
   getChatImage: (file: string) => call<string>('get_chat_image', { file }),
   /** Saves an artifact where the user picks; `false` when the dialog was closed (ADR 0051). */

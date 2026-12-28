@@ -7,8 +7,10 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Artifact, Turn } from './api';
 import { findArtifact, htmlToMarkdown, latestArtifacts, nextArtifactId, replaceOnce } from '../lib/artifacts/artifacts';
 
-export type ToolName = 'artifact_create' | 'artifact_edit' | 'web_fetch';
+export type ToolName = 'artifact_create' | 'artifact_edit' | 'web_fetch' | 'image_create';
 
+/** Picture shapes the image mode knows (`ASPECTS` in `crates/engines/src/builtin.rs`). */
+const ASPECTS = ['1:1', '3:4', '4:3', '16:9', '9:16'];
 const MAX_TITLE = 120;
 const MAX_CONTENT = 200_000;
 /** The most of a web page the model gets: about 2–3 thousand tokens. */
@@ -70,6 +72,21 @@ const SPECS: Record<ToolName, object> = {
       required: ['url'],
     },
   },
+  image_create: {
+    name: 'image_create',
+    description:
+      'Make a picture with the image model. Use it when the user asks for a picture, drawing, photo, logo or illustration. ' +
+      'Describe the whole picture in the prompt, in English: subject, style, light, colours. One picture per call. ' +
+      'To change a picture call it again with the whole new description.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'What the picture shows, in English' },
+        aspect: { type: 'string', enum: ASPECTS, description: 'Shape of the picture, width:height; 1:1 when it does not matter' },
+      },
+      required: ['prompt'],
+    },
+  },
 };
 
 /** The JSON descriptions the plugin hands to LiteRT-LM. */
@@ -99,6 +116,8 @@ export interface ToolContext {
   webChars?: number;
   /** Reads a page; the app's `web_fetch` command by default. */
   fetchPage?: (url: string) => Promise<WebPage>;
+  /** Makes a picture and puts it under the answer (`imageTool.ts`); not there = no such tool. */
+  makeImage?: (prompt: string, aspect: string) => Promise<void>;
   /** Any other tool: the computer's MCP tools through the proxy (ADR 0051). */
   other?: (name: string, args: string) => Promise<Result>;
 }
@@ -123,6 +142,8 @@ export async function runTool(name: string, args: string, ctx: ToolContext): Pro
         return edit(p, ctx);
       case 'web_fetch':
         return await fetchTool(p, ctx);
+      case 'image_create':
+        return await picture(p, ctx);
       default:
         return ctx.other ? await ctx.other(name, args) : { error: `no tool named ${name}` };
     }
@@ -178,6 +199,14 @@ function edit(p: Record<string, unknown>, ctx: ToolContext): Result {
   const artifact: Artifact = { ...target, content: changed.content, version: (target.version ?? 1) + 1 };
   ctx.addArtifact(artifact);
   return { status: 'edited', id: artifact.id, version: artifact.version, note: 'The user sees the new version as a card in your answer.' };
+}
+
+async function picture(p: Record<string, unknown>, ctx: ToolContext): Promise<Result> {
+  const prompt = typeof p.prompt === 'string' ? p.prompt.trim() : '';
+  if (!prompt) return { error: 'prompt is empty' };
+  if (!ctx.makeImage) return { error: 'there is no image model' };
+  await ctx.makeImage(prompt, ASPECTS.find((a) => a === p.aspect) ?? '1:1');
+  return { status: 'created', note: 'The user sees the picture in your answer. Do not link to it and do not repeat the prompt.' };
 }
 
 async function fetchTool(p: Record<string, unknown>, ctx: ToolContext): Promise<Result> {

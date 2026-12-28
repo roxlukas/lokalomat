@@ -760,24 +760,16 @@
       "needDownload": "Download image support in the Models view.",
       "sent": "Sent image",
       "zoom": "Zoom in or out",
-      "missing": "The image was deleted."
+      "missing": "The image was deleted.",
+      "made": "Picture made by the model"
     },
     "you": "You",
     "assistant": "Model answer",
     "status": {
-      "queued": "queued",
-      "preparing": "preparing",
-      "loading_model": "loading model",
       "running": "writing…",
       "done": "done",
       "failed": "error",
       "cancelled": "stopped"
-    },
-    "waiting": {
-      "queued": "Waiting for the previous answer…",
-      "preparing": "Getting chat ready – only the first time.",
-      "loading_model": "Loading the model…",
-      "running": "The model is thinking…"
     },
     "speed": "{tps} tok/s · {tokens} tokens",
     "reasoning": "Model reasoning",
@@ -848,11 +840,36 @@
         "running": "Changing the document…",
         "done": "Changed the document",
         "error": "Could not change the document"
+      },
+      "image_create": {
+        "queued": "The picture is waiting in the queue…",
+        "preparing": "Picture: loading the engine…",
+        "loading_model": "Picture: loading the model…",
+        "running": "Making a picture…",
+        "progress": "Making a picture… {percent}%",
+        "done": "Made a picture",
+        "error": "Could not make the picture"
+      },
+      "other": {
+        "running": "Using the tool {name}…",
+        "done": "Used the tool {name}",
+        "error": "The tool {name} did not work"
       }
     },
     "web": "Internet",
     "webOn": "The model can read web pages.",
-    "webOff": "The model does not read web pages."
+    "webOff": "The model does not read web pages.",
+    "phase": {
+      "queued": "Waiting for the previous answer…",
+      "preparing": "Loading the engine…",
+      "loading_model": "Loading the model…",
+      "thinking": "The model is thinking…",
+      "reading": "Reading the page…",
+      "waiting": "The computer is working…"
+    },
+    "pictures": "Pictures",
+    "picturesOn": "The model can make pictures.",
+    "picturesOff": "The model does not make pictures."
   },
   "mcp": {
     "templates": {
@@ -981,7 +998,6 @@
     "loading": "Loading…",
     "forget": "Forget this computer",
     "modes": "Modes",
-    "thinking": "The model is thinking…",
     "proOnly": "Only in the Pro version of the computer app.",
     "modeMissing": "This mode is not ready on the computer. Download a model in Models.",
     "working": "The computer is working…",
@@ -1143,12 +1159,9 @@
       "inUse": "In use",
       "change": "Change the model",
       "stop": "Stop",
-      "loading": "Loading the model…",
       "deleteFree": "Delete (frees {size})",
       "deleteSure": "Tap again to delete",
       "resume": "Continue ({size} left)",
-      "thinking": "The model is thinking…",
-      "reading": "Reading the page…",
       "web": "Internet: the model may read web pages",
       "toolCut": "The answer did not fit. Start a new chat or raise the context in the Inspector."
     },

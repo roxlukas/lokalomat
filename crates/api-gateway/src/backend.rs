@@ -6,7 +6,7 @@
 //! and only the phone that started one can see or cancel it.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use lokalsi_core::catalog::{Modality, ModelRef};
 use lokalsi_core::edition::Edition;
@@ -239,6 +239,22 @@ fn chat_messages(turns: Vec<Turn>, tools: bool) -> Vec<ChatMessage> {
         .collect()
 }
 
+type SharedSink = Arc<Mutex<crate::server::TextSink>>;
+
+fn send(sink: &SharedSink, piece: ChatPiece) -> bool {
+    (sink.lock().unwrap_or_else(|p| p.into_inner()))(piece)
+}
+
+/// Tells the phone what the computer does before the answer (ADR 0071).
+struct StatusToSink(SharedSink);
+
+impl lokalsi_engines::modes::Progress for StatusToSink {
+    fn status(&mut self, status: JobStatus) {
+        // A phone that left is noticed with the first piece or when its request is dropped.
+        send(&self.0, ChatPiece::Status(status));
+    }
+}
+
 impl Backend for ModesBackend {
     fn modes(&self) -> Vec<String> {
         available(self.resolver.as_ref(), self.mode_list())
@@ -287,7 +303,7 @@ impl Backend for ModesBackend {
         messages: Vec<Turn>,
         model: Option<String>,
         tools: Vec<serde_json::Value>,
-        mut sink: crate::server::TextSink,
+        sink: crate::server::TextSink,
     ) -> BoxFut<'_, Result<String, ApiError>> {
         let modes = Arc::clone(&self.modes);
         let model = match model_ref(model) {
@@ -302,6 +318,9 @@ impl Backend for ModesBackend {
                         client_tools: tools,
                         ..ChatParams::default()
                     };
+                    // The status and the pieces go to the same phone.
+                    let sink = Arc::new(Mutex::new(sink));
+                    let mut status = StatusToSink(Arc::clone(&sink));
                     // The phone left: stop the model instead of writing to nobody.
                     let stop = cancel.clone();
                     modes
@@ -309,7 +328,7 @@ impl Backend for ModesBackend {
                             &msgs,
                             model.as_ref(),
                             &params,
-                            &mut (),
+                            &mut status,
                             &cancel,
                             &mut |piece| {
                                 let piece = match piece {
@@ -321,7 +340,7 @@ impl Backend for ModesBackend {
                                         arguments: c.arguments.clone(),
                                     },
                                 };
-                                if !sink(piece) {
+                                if !send(&sink, piece) {
                                     stop.cancel();
                                 }
                             },

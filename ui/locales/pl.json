@@ -760,24 +760,16 @@
       "needDownload": "Pobierz obsługę obrazów w widoku Modele.",
       "sent": "Wysłany obraz",
       "zoom": "Powiększ lub zmniejsz",
-      "missing": "Obraz został usunięty."
+      "missing": "Obraz został usunięty.",
+      "made": "Obraz utworzony przez model"
     },
     "you": "Ty",
     "assistant": "Odpowiedź modelu",
     "status": {
-      "queued": "w kolejce",
-      "preparing": "przygotowanie",
-      "loading_model": "ładowanie modelu",
       "running": "pisze…",
       "done": "gotowe",
       "failed": "błąd",
       "cancelled": "zatrzymane"
-    },
-    "waiting": {
-      "queued": "Czekam na poprzednią odpowiedź…",
-      "preparing": "Przygotowuję czat – tylko za pierwszym razem.",
-      "loading_model": "Wczytuję model…",
-      "running": "Model myśli…"
     },
     "speed": "{tps} tok/s · {tokens} tokenów",
     "reasoning": "Rozumowanie modelu",
@@ -848,11 +840,36 @@
         "running": "Poprawiam dokument…",
         "done": "Poprawiono dokument",
         "error": "Nie udało się poprawić dokumentu"
+      },
+      "image_create": {
+        "queued": "Obraz czeka w kolejce…",
+        "preparing": "Obraz: ładowanie silnika…",
+        "loading_model": "Obraz: ładowanie modelu…",
+        "running": "Tworzę obraz…",
+        "progress": "Tworzę obraz… {percent}%",
+        "done": "Utworzono obraz",
+        "error": "Nie udało się utworzyć obrazu"
+      },
+      "other": {
+        "running": "Używam narzędzia {name}…",
+        "done": "Użyto narzędzia {name}",
+        "error": "Narzędzie {name} nie zadziałało"
       }
     },
     "web": "Internet",
     "webOn": "Model może czytać strony internetowe.",
-    "webOff": "Model nie czyta stron internetowych."
+    "webOff": "Model nie czyta stron internetowych.",
+    "phase": {
+      "queued": "Czekam na poprzednią odpowiedź…",
+      "preparing": "Ładowanie silnika…",
+      "loading_model": "Ładowanie modelu…",
+      "thinking": "Model myśli…",
+      "reading": "Czytam stronę…",
+      "waiting": "Komputer pracuje…"
+    },
+    "pictures": "Obrazy",
+    "picturesOn": "Model może tworzyć obrazy.",
+    "picturesOff": "Model nie tworzy obrazów."
   },
   "mcp": {
     "templates": {
@@ -981,7 +998,6 @@
     "loading": "Ładowanie…",
     "forget": "Zapomnij ten komputer",
     "modes": "Tryby",
-    "thinking": "Model myśli…",
     "proOnly": "Tylko w wersji Pro programu na komputerze.",
     "modeMissing": "Ten tryb nie jest gotowy na komputerze. Pobierz model w widoku Modele.",
     "working": "Komputer pracuje…",
@@ -1143,12 +1159,9 @@
       "inUse": "W użyciu",
       "change": "Zmień model",
       "stop": "Zatrzymaj",
-      "loading": "Wczytuję model…",
       "deleteFree": "Usuń (zwolnisz {size})",
       "deleteSure": "Dotknij ponownie, aby usunąć",
       "resume": "Wznów (zostało {size})",
-      "thinking": "Model myśli…",
-      "reading": "Czytam stronę…",
       "web": "Internet: model może czytać strony",
       "toolCut": "Odpowiedź się nie zmieściła. Zacznij nowy czat albo zwiększ kontekst w Inspektorze."
     },

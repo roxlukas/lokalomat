@@ -167,6 +167,11 @@ pub struct ChatRequest {
     /// `tool_calls`. Computers that predate it ignore them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<serde_json::Value>,
+    /// Ask the stream to say what the computer does before the answer (`status` chunks:
+    /// engine starting, model loading; ADR 0071). A failure after such a chunk comes in
+    /// the stream, not as an HTTP error, so only clients that know both ask for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub status: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

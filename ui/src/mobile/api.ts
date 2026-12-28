@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { t } from '../lib/i18n/index.svelte';
 import type { DecisionAnswer, DecisionQuestion } from '../lib/ipc';
 import type { Artifact } from '../lib/artifacts/artifacts';
+import type { ToolUse } from '../lib/toolUse';
 
 export type { Artifact };
 
@@ -37,10 +38,12 @@ export interface Turn {
   content: string;
   /** Documents the model made in this answer (ADR 0049); `content` marks where each one goes. */
   artifacts?: Artifact[];
-  /** Images of a user turn (ADR 0054): file names kept by the app (`images.ts`). */
+  /** Images of a user turn (ADR 0054) or pictures an answer made (ADR 0071): file names kept by the app (`images.ts`). */
   images?: string[];
   /** What the chat shows instead of `content`: the shared link or text (ADR 0054). */
   label?: string;
+  /** Tools the answer used, shown as pills (ADR 0071). */
+  tools?: ToolUse[];
 }
 
 

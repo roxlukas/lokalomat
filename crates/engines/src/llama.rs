@@ -311,7 +311,9 @@ pub async fn start(
     config: &ServerConfig,
     client: &reqwest::Client,
     cancel: &CancellationToken,
+    on_answer: &mut (dyn FnMut() + Send),
 ) -> Result<RunningServer, StartError> {
+    let mut answered = false;
     let port = free_port()?;
     let token = random_token();
     let args = launch_args(config, port, &token);
@@ -392,14 +394,20 @@ pub async fn start(
             .timeout(Duration::from_secs(2))
             .send()
             .await
-            && resp.status().is_success()
         {
-            tracing::info!(
-                port,
-                load_ms = server.started.elapsed().as_millis() as u64,
-                "model loaded"
-            );
-            return Ok(server);
+            if resp.status().is_success() {
+                tracing::info!(
+                    port,
+                    load_ms = server.started.elapsed().as_millis() as u64,
+                    "model loaded"
+                );
+                return Ok(server);
+            }
+            // 503 "Loading model": the engine is up, the model is on its way (ADR 0071).
+            if !answered {
+                answered = true;
+                on_answer();
+            }
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
@@ -538,6 +546,10 @@ pub struct ChatParams {
     /// Built-in tools of this answer (ADR 0051); not sent to the engine.
     #[serde(skip)]
     pub builtin: crate::builtin::BuiltinTools,
+    /// Folder for the pictures the model makes with `image_create` (ADR 0071);
+    /// `None` = the tool is not offered. Not sent to the engine.
+    #[serde(skip)]
+    pub made_images_dir: Option<std::path::PathBuf>,
     /// OpenAI `tools` a client brought along (the phone, ADR 0051): offered to the model
     /// as they are; the client runs them and sends the results back. Not stored.
     #[serde(skip)]

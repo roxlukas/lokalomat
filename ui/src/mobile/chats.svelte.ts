@@ -6,6 +6,7 @@
 import { readLocal, writeLocal } from '../lib/storage';
 import type { Turn } from './api';
 import { pruneImages } from './images';
+import { hasAnswer, settleTools } from './toolPills';
 
 export interface PhoneChat {
   id: string;
@@ -53,7 +54,7 @@ class Chats {
 
   /** Keeps the open chat (call after each question and reply). */
   save() {
-    const messages = this.messages.filter((m) => m.role !== 'assistant' || m.content);
+    const messages = this.messages.filter((m) => m.role !== 'assistant' || hasAnswer(m));
     if (messages.length === 0) return;
     const id = this.currentId ?? newId();
     this.currentId = id;
@@ -72,7 +73,10 @@ class Chats {
     const chat = this.list.find((c) => c.id === id);
     if (!chat) return;
     this.currentId = id;
-    this.messages = structuredClone($state.snapshot(chat.messages));
+    const messages = structuredClone($state.snapshot(chat.messages)) as Turn[];
+    // The app was closed while a tool ran: its pill must not run forever.
+    messages.forEach(settleTools);
+    this.messages = messages;
   }
 
   startNew() {

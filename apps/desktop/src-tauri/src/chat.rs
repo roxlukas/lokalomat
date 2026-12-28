@@ -354,6 +354,20 @@ pub struct ChatSent {
     assistant: Message,
 }
 
+/// Tools of the chat that depend on the edition and the installed models (ADR 0071).
+#[derive(Debug, Serialize)]
+pub struct ChatToolsReady {
+    /// The model can make pictures: the picture button shows.
+    image: bool,
+}
+
+#[tauri::command]
+pub fn get_chat_tools(state: State<'_, AppState>) -> ChatToolsReady {
+    ChatToolsReady {
+        image: state.llm.image_ready(),
+    }
+}
+
 /// Saves the user's message, creates the assistant message (the job) and
 /// starts generation in the background; output arrives as `chat://delta`.
 #[tauri::command]
@@ -425,6 +439,7 @@ pub fn chat_send(
             artifacts: true,
             ..Default::default()
         }),
+        made_images_dir: Some(store.dir().to_path_buf()),
         images_dir: model.projector.is_some().then(|| store.dir().to_path_buf()),
         ..ChatParams::default()
     };

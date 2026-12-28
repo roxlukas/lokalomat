@@ -15,6 +15,7 @@ import type { RemoteTool } from './mcp';
 
 const PRO_KEY = 'lokalomat.phone.pro';
 const TOOLS_KEY = 'lokalomat.phone.computer-tools';
+const IMAGES_KEY = 'lokalomat.phone.chat-images';
 const SEASONAL_KEY = 'lokalomat.phone.seasonal';
 
 function readPro(): boolean {
@@ -74,6 +75,22 @@ class Phone {
     this.#toolsOn = value;
     try {
       localStorage.setItem(TOOLS_KEY, value ? '1' : '0');
+    } catch {
+      /* storage can be blocked */
+    }
+  }
+
+  /** The paired computer makes pictures (ADR 0071): the chat shows the picture button. */
+  images = $state(false);
+  /** The models may make pictures (the picture button); off until turned on. */
+  #imagesOn = $state(readFlag(IMAGES_KEY));
+  get imagesOn(): boolean {
+    return this.#imagesOn;
+  }
+  set imagesOn(value: boolean) {
+    this.#imagesOn = value;
+    try {
+      localStorage.setItem(IMAGES_KEY, value ? '1' : '0');
     } catch {
       /* storage can be blocked */
     }
