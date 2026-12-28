@@ -115,6 +115,28 @@ pub trait Backend: Send + Sync + 'static {
         })
     }
 
+    /// [`Backend::chat`] for the phone `device`, so the computer can show whom the
+    /// model answers (ADR 0072). The default does not use it.
+    fn chat_for(
+        &self,
+        _device: &str,
+        messages: Vec<Turn>,
+        model: Option<String>,
+    ) -> BoxFut<'_, Result<(String, String), ApiError>> {
+        self.chat(messages, model)
+    }
+    /// [`Backend::chat_stream`] for the phone `device`, like [`Backend::chat_for`].
+    fn chat_stream_for(
+        &self,
+        _device: &str,
+        messages: Vec<Turn>,
+        model: Option<String>,
+        tools: Vec<serde_json::Value>,
+        sink: TextSink,
+    ) -> BoxFut<'_, Result<String, ApiError>> {
+        self.chat_stream(messages, model, tools, sink)
+    }
+
     /// Creates a decision job for `device` and starts it in the background; the
     /// job keeps running when the phone disconnects.
     fn start_decision(&self, device: &str, req: DecisionJobRequest) -> Result<JobView, ApiError>;
@@ -862,16 +884,20 @@ fn check_images(messages: &[Turn]) -> Result<(), ApiError> {
     Ok(())
 }
 
-async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Response, ApiError> {
+async fn chat(
+    State(s): State<Arc<Shared>>,
+    Extension(DeviceId(device)): Extension<DeviceId>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
     let req: ChatRequest = json_body(&body)?;
     if req.messages.is_empty() || req.messages.len() > 200 {
         return Err(ApiError::new(400, "bad_request", "messages"));
     }
     check_images(&req.messages)?;
     if req.stream {
-        return chat_stream(&s, req).await;
+        return chat_stream(&s, device, req).await;
     }
-    let (answer, model) = s.backend.chat(req.messages, req.model).await?;
+    let (answer, model) = s.backend.chat_for(&device, req.messages, req.model).await?;
     Ok(Json(ChatResponse {
         object: "chat.completion".into(),
         model,
@@ -886,7 +912,11 @@ async fn chat(State(s): State<Arc<Shared>>, body: Bytes) -> Result<Response, Api
 
 /// The answer as server-sent events (ADR 0046). A failure before the first
 /// piece is an ordinary HTTP error; a later one ends the stream with an error event.
-async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiError> {
+async fn chat_stream(
+    s: &Arc<Shared>,
+    device: String,
+    req: ChatRequest,
+) -> Result<Response, ApiError> {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChatEvent>();
     let sink_tx = tx.clone();
     let wants_status = req.status;
@@ -899,7 +929,7 @@ async fn chat_stream(s: &Arc<Shared>, req: ChatRequest) -> Result<Response, ApiE
     let backend = Arc::clone(&s.backend);
     let task = tokio::spawn(async move {
         let result = backend
-            .chat_stream(req.messages, req.model, req.tools, sink)
+            .chat_stream_for(&device, req.messages, req.model, req.tools, sink)
             .await;
         let _ = tx.send(ChatEvent::End(result));
     });

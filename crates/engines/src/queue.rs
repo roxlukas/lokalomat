@@ -180,11 +180,23 @@ impl JobQueue {
         decider: Arc<EngineService>,
         req: DecisionRequest,
     ) {
+        self.run_decision_with(job_id, decider, req, |_| {}).await;
+    }
+
+    /// [`Self::run_decision`] that also reports its steps to `on_status`.
+    pub async fn run_decision_with(
+        self: Arc<Self>,
+        job_id: i64,
+        decider: Arc<EngineService>,
+        req: DecisionRequest,
+        mut on_status: impl FnMut(JobStatus) + Send,
+    ) {
         let cancel = self.register(job_id);
         let started = Instant::now();
         let result = async {
             let decision = decider
                 .decide(&req.load, &req.state, &req.questions, &cancel, &mut |s| {
+                    on_status(s);
                     self.update(job_id, s, None)
                 })
                 .await?;

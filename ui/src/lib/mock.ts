@@ -43,21 +43,28 @@ export const mockServer: import('./ipc').ServerStatus = {
 /**
  * Models on the server in the preview (ADR 0058): the chat model goes through a
  * 20-second loop of reading the prompt, writing and waiting, so the cards move.
+ * The loops answer a program, a phone and the chat in turn (ADR 0072).
  */
 function mockBoard(): import('./ipc').BoardModel[] {
-  const t = (Date.now() / 1000) % 20;
+  const now = (Date.now() / 1000) % 60;
+  const t = now % 20;
+  const from = [
+    { key: 'Claude Code', client: 'program' },
+    { key: 'Pixel 8a', client: 'phone' },
+    { key: null, client: 'desktop' },
+  ][Math.floor(now / 20)];
   const chat: import('./ipc').BoardModel = {
     slot: 'chat', id: 'qwen4-35b-a3b:ud_iq4_xs', name: 'Qwen4 35B A3B IQ4_XS', memory_mb: 22547, ctx: 131072, ngram: 'disk',
-    status: 'ready', tokens: 0, tokens_per_second: null, key: null, waiting: 0, last_tokens: 512, last_tokens_per_second: 38.4,
+    status: 'ready', tokens: 0, tokens_per_second: null, key: null, client: null, waiting: 0, last_tokens: 512, last_tokens_per_second: 38.4,
   };
-  if (t < 2) Object.assign(chat, { status: 'prompt_processing', key: 'Claude Code', waiting: 1 });
+  if (t < 2) Object.assign(chat, { status: 'prompt_processing', ...from, waiting: 1 });
   else if (t < 14) {
     const tokens = Math.floor((t - 2) * 38.4);
-    Object.assign(chat, { status: 'generating', key: 'Claude Code', tokens, tokens_per_second: tokens > 1 ? 38.4 : null });
+    Object.assign(chat, { status: 'generating', ...from, tokens, tokens_per_second: tokens > 1 ? 38.4 : null });
   }
   return [chat, {
     slot: 'decision', id: 'basal-2.0-4.5b:q8_0', name: 'Basal 2.0 4.5B Q8_0', memory_mb: 5800, ctx: 16384, ngram: null,
-    status: t > 16 ? 'loading' : 'ready', tokens: 0, tokens_per_second: null, key: null, waiting: 0, last_tokens: null, last_tokens_per_second: null,
+    status: t > 16 ? 'loading' : 'ready', tokens: 0, tokens_per_second: null, key: null, client: null, waiting: 0, last_tokens: null, last_tokens_per_second: null,
   }];
 }
 

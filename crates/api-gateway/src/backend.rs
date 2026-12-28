@@ -9,8 +9,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use lokalsi_core::catalog::{Modality, ModelRef};
+use lokalsi_core::devices::Devices;
 use lokalsi_core::edition::Edition;
 use lokalsi_core::jobs::{Job, JobKind, JobStatus, Jobs};
+use lokalsi_engines::activity::{Activity, Slot, Source, Tracked};
 use lokalsi_engines::llama::{ChatMessage, ChatParams};
 use lokalsi_engines::modes::{ModeError, ModeRunner, ModelResolver, Piece};
 use lokalsi_engines::queue::output_files;
@@ -55,6 +57,22 @@ impl ModesBackend {
             expert,
             edition,
         })
+    }
+
+    /// Shows a request of the phone `device` in the Serwer view until the returned
+    /// guard is dropped (ADR 0072). It moves into the task that runs the model, so
+    /// it ends with the model's work, however the request ends.
+    fn track(&self, slot: Slot, device: &str, model: Option<String>) -> Tracked {
+        let name = Devices::new(self.modes.db())
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|d| d.id == device)
+            .map(|d| d.name);
+        let model = model.filter(|m| !m.is_empty());
+        self.modes
+            .activity()
+            .track(slot, Source::Phone(name), model)
     }
 
     /// Modes of the free edition the phone may use, with their model kind.
@@ -245,13 +263,21 @@ fn send(sink: &SharedSink, piece: ChatPiece) -> bool {
     (sink.lock().unwrap_or_else(|p| p.into_inner()))(piece)
 }
 
-/// Tells the phone what the computer does before the answer (ADR 0071).
-struct StatusToSink(SharedSink);
+/// Tells the phone what the computer does before the answer (ADR 0071) and the
+/// Serwer view what the model does for the phone (ADR 0072).
+struct PhoneProgress {
+    sink: SharedSink,
+    tracked: Tracked,
+}
 
-impl lokalsi_engines::modes::Progress for StatusToSink {
+impl lokalsi_engines::modes::Progress for PhoneProgress {
     fn status(&mut self, status: JobStatus) {
+        self.tracked.status(status);
         // A phone that left is noticed with the first piece or when its request is dropped.
-        send(&self.0, ChatPiece::Status(status));
+        send(&self.sink, ChatPiece::Status(status));
+    }
+    fn tokens(&mut self, add: u64, total: Option<u64>, tps: Option<f64>) {
+        self.tracked.tokens(add, total, tps);
     }
 }
 
@@ -277,7 +303,27 @@ impl Backend for ModesBackend {
         messages: Vec<Turn>,
         model: Option<String>,
     ) -> BoxFut<'_, Result<(String, String), ApiError>> {
+        self.chat_for("", messages, model)
+    }
+
+    fn chat_stream(
+        &self,
+        messages: Vec<Turn>,
+        model: Option<String>,
+        tools: Vec<serde_json::Value>,
+        sink: crate::server::TextSink,
+    ) -> BoxFut<'_, Result<String, ApiError>> {
+        self.chat_stream_for("", messages, model, tools, sink)
+    }
+
+    fn chat_for(
+        &self,
+        device: &str,
+        messages: Vec<Turn>,
+        model: Option<String>,
+    ) -> BoxFut<'_, Result<(String, String), ApiError>> {
         let modes = Arc::clone(&self.modes);
+        let mut tracked = self.track(Slot::Chat, device, model.clone());
         let model = match model_ref(model) {
             Ok(m) => m,
             Err(e) => return Box::pin(async { Err(e) }),
@@ -290,7 +336,7 @@ impl Backend for ModesBackend {
                         &msgs,
                         model.as_ref(),
                         &ChatParams::default(),
-                        &mut (),
+                        &mut tracked,
                         &cancel,
                     )
                     .await
@@ -298,14 +344,16 @@ impl Backend for ModesBackend {
         }))
     }
 
-    fn chat_stream(
+    fn chat_stream_for(
         &self,
+        device: &str,
         messages: Vec<Turn>,
         model: Option<String>,
         tools: Vec<serde_json::Value>,
         sink: crate::server::TextSink,
     ) -> BoxFut<'_, Result<String, ApiError>> {
         let modes = Arc::clone(&self.modes);
+        let tracked = self.track(Slot::Chat, device, model.clone());
         let model = match model_ref(model) {
             Ok(m) => m,
             Err(e) => return Box::pin(async { Err(e) }),
@@ -320,7 +368,10 @@ impl Backend for ModesBackend {
                     };
                     // The status and the pieces go to the same phone.
                     let sink = Arc::new(Mutex::new(sink));
-                    let mut status = StatusToSink(Arc::clone(&sink));
+                    let mut progress = PhoneProgress {
+                        sink: Arc::clone(&sink),
+                        tracked,
+                    };
                     // The phone left: stop the model instead of writing to nobody.
                     let stop = cancel.clone();
                     modes
@@ -328,7 +379,7 @@ impl Backend for ModesBackend {
                             &msgs,
                             model.as_ref(),
                             &params,
-                            &mut status,
+                            &mut progress,
                             &cancel,
                             &mut |piece| {
                                 let piece = match piece {
@@ -358,7 +409,7 @@ impl Backend for ModesBackend {
             return Err(ApiError::new(403, "expert_only", ""));
         }
         let src = device_source(device);
-        let model = model_ref(r.model)?;
+        let model = model_ref(r.model.clone())?;
         // The wire type has the same JSON as the core type.
         let questions = serde_json::to_value(&r.questions)
             .and_then(serde_json::from_value)
@@ -373,7 +424,12 @@ impl Backend for ModesBackend {
         let id = job.id;
         let decider = Arc::clone(self.modes.decider());
         let queue = Arc::clone(self.modes.queue());
-        tokio::spawn(async move { queue.run_decision(id, decider, req).await });
+        let tracked = self.track(Slot::Decision, device, r.model);
+        tokio::spawn(async move {
+            queue
+                .run_decision_with(id, decider, req, |s| tracked.status(s))
+                .await;
+        });
         Ok(job_view(&job))
     }
 
@@ -568,6 +624,10 @@ impl crate::openai::ServerBackend for ModesServer {
         })
     }
 
+    fn activity(&self) -> Arc<Activity> {
+        Arc::clone(self.modes.activity())
+    }
+
     fn loaded(&self) -> Vec<crate::openai::LoadedSlot> {
         let [chat, decision] = self.modes.slots();
         [
@@ -690,6 +750,61 @@ mod tests {
         };
         let e = expert.start_decision("phone", bad).unwrap_err();
         assert_eq!((e.status, e.code.as_str()), (400, "decision_invalid"));
+    }
+
+    /// The Serwer view reads the same list the phone's requests go to, and a
+    /// request that failed or whose phone left does not stay on it (ADR 0072).
+    #[tokio::test]
+    async fn a_phone_request_never_stays_on_the_server_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = backend(dir.path(), true);
+        Devices::new(b.modes.db())
+            .insert("dev1", "Pixel 8a", "pk")
+            .unwrap();
+        let server = ModesServer::new(Arc::clone(&b.modes), Arc::new(Empty));
+        let activity = crate::openai::ServerBackend::activity(&*server);
+
+        // No model: the request ends with an error.
+        let ask = || vec![Turn::text("user", "hej")];
+        let e = b.chat_for("dev1", ask(), None).await.unwrap_err();
+        assert_eq!(e.code, "no_media_model");
+        let sink = || Box::new(|_| true) as crate::server::TextSink;
+        b.chat_stream_for("dev1", ask(), None, Vec::new(), sink())
+            .await
+            .unwrap_err();
+        // A model id that cannot be read, and a request dropped before it started.
+        b.chat_for("dev1", ask(), Some("bad".into()))
+            .await
+            .unwrap_err();
+        drop(b.chat_stream_for("dev1", ask(), None, Vec::new(), sink()));
+        assert!(activity.snapshot().live.is_empty());
+
+        // The phone leaves in the middle: the task ends, and the guard with it.
+        let tracked = b.track(Slot::Chat, "dev1", None);
+        let (started, running) = tokio::sync::oneshot::channel();
+        let request = tokio::spawn(detached(move |cancel| {
+            Box::pin(async move {
+                tracked.status(JobStatus::Running);
+                tracked.tokens(1, None, None);
+                started.send(()).unwrap();
+                cancel.cancelled().await;
+                drop(tracked);
+                Err::<(), _>(ModeError::new("interrupted", ""))
+            })
+        }));
+        running.await.unwrap();
+        let now = activity.snapshot();
+        let live = now.live.values().next().unwrap();
+        assert_eq!(live.source, Source::Phone(Some("Pixel 8a".into())));
+        assert_eq!(live.phase, crate::openai::Phase::Generating);
+        request.abort();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !activity.snapshot().live.is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the request ended");
     }
 
     #[tokio::test]

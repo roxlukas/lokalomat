@@ -578,6 +578,10 @@ pub struct ChatParams {
     /// as they are; the client runs them and sends the results back. Not stored.
     #[serde(skip)]
     pub client_tools: Vec<serde_json::Value>,
+    /// Without `max_tokens` the answer may fill the context window instead of stopping
+    /// at the limit of one-shot answers (ADR 0070). Not sent to the engine.
+    #[serde(skip)]
+    pub whole_window: bool,
 }
 
 impl ChatParams {
@@ -844,7 +848,7 @@ pub fn extract_text_tool_calls(text: &str) -> (String, Vec<ToolCall>) {
 }
 
 /// Streams a chat completion. `on_delta(content, reasoning)` gets every
-/// fragment. Cancelling drops the HTTP stream, which makes `llama-server`
+/// fragment; both are empty while the model writes a tool call. Cancelling drops the HTTP stream, which makes `llama-server`
 /// stop generating (PRD §8.1); partial text is returned with `cancelled`.
 #[allow(clippy::too_many_arguments)] // mirrors the request fields; a struct would only add noise
 pub async fn stream_chat_at(
@@ -933,6 +937,7 @@ pub async fn stream_chat_at(
                 }
                 return Ok(out);
             }
+            let writes_call = !delta.tool_calls.is_empty();
             for (index, id, name, args) in delta.tool_calls {
                 while out.tool_calls.len() <= index {
                     out.tool_calls.push(ToolCall {
@@ -952,6 +957,8 @@ pub async fn stream_chat_at(
                 out.content.push_str(&delta.content);
                 out.reasoning.push_str(&delta.reasoning);
                 on_delta(&delta.content, &delta.reasoning);
+            } else if writes_call {
+                on_delta("", "");
             }
             if delta.tokens.is_some() {
                 out.tokens = delta.tokens;

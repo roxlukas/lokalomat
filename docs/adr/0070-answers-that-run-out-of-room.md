@@ -42,6 +42,12 @@ tools the automatic window was always 8192, and the phone's path never counted i
    347 s, a complete document) the phone would hear nothing for 195 s, and it gives up after
    300 s. Phones from before this change skip the comment.
 6. "completion finished" in the log names the `finish_reason`.
+7. **Answer limit of the phone's stream** (added after a test on a Pixel 8a, 2026-12-28).
+   The stream used the limit of one-shot answers, 16 384 tokens plus the length of the
+   question, so the Tetris was cut at 16 464 tokens in a half-empty window of 32k. The
+   stream now ends only with the window, like the desktop chat; the user sees it being
+   written and can stop it. One-shot answers (pipelines, automations, old phones) keep
+   their limit, and a limit set in the Inspector still wins.
 
 ## Consequences
 
