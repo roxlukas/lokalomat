@@ -7,6 +7,14 @@
 //       target/release-out/<version>/ under names without spaces.
 //       Needs TAURI_SIGNING_PRIVATE_KEY (the key file's path or its content)
 //       and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. The key never enters the repo.
+//       With LUBITO_RELEASE_UNSIGNED=1 it builds without the key and leaves the
+//       updater signatures empty (Linux arm64 on a throwaway OCI machine, ADR 0068);
+//       `sign` fills them in on the machine that has the key.
+//
+//   node scripts/release.mjs sign <dir>
+//       Signs the updater files of an unsigned build folder with
+//       TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) and writes the signatures into its
+//       platforms-*.json (ADR 0068).
 //
 //   node scripts/release.mjs publish <notes.md> [dir ...]
 //       Merges the collected folders (default: this machine's), writes
@@ -14,7 +22,7 @@
 //       v<version>. Updates reach users only when the owner publishes it:
 //       the updater reads releases/latest, which skips drafts.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -65,12 +73,15 @@ function checkVersions() {
 
 function build() {
   checkVersions();
-  if (!process.env.TAURI_SIGNING_PRIVATE_KEY) die('set TAURI_SIGNING_PRIVATE_KEY (path or content of the updater key)');
+  const unsigned = process.env.LUBITO_RELEASE_UNSIGNED === '1';
+  if (!unsigned && !process.env.TAURI_SIGNING_PRIVATE_KEY) {
+    die('set TAURI_SIGNING_PRIVATE_KEY (path or content of the updater key)');
+  }
   if (CONF.plugins?.updater?.pubkey?.includes('PENDING')) die('the updater public key is not in tauri.conf.json yet');
   // A file, not inline JSON: cmd.exe (npm.cmd) strips the quotes of an inline value.
   mkdirSync(join(ROOT, 'target'), { recursive: true });
   const tauriConfig = join(ROOT, 'target', 'release-config.json');
-  writeFileSync(tauriConfig, JSON.stringify({ bundle: { createUpdaterArtifacts: true } }));
+  writeFileSync(tauriConfig, JSON.stringify({ bundle: { createUpdaterArtifacts: !unsigned } }));
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   execFileSync(npm, ['run', 'tauri', 'build', '--', '--config', tauriConfig], {
     cwd: ROOT,
@@ -86,7 +97,9 @@ function build() {
     // GitHub turns spaces in asset names into dots; use names without spaces.
     const name = `${NAME}_${file.slice(file.indexOf(VERSION))}`;
     copyFileSync(join(dir, file), join(OUT, name));
-    if (platform) {
+    if (platform && unsigned) {
+      manifest[platform] = { file: name, signature: null };
+    } else if (platform) {
       const sig = join(dir, `${file}.sig`);
       if (!existsSync(sig)) die(`missing updater signature ${sig}`);
       manifest[platform] = { file: name, signature: readFileSync(sig, 'utf8').trim() };
@@ -96,6 +109,43 @@ function build() {
   const arch = process.platform === 'linux' && process.arch === 'arm64' ? '-arm64' : '';
   writeFileSync(join(OUT, `platforms-${process.platform}${arch}.json`), JSON.stringify(manifest, null, 2));
   console.log(`release: collected in ${OUT}`);
+}
+
+/** Signs the updater files of an unsigned build folder (ADR 0068); the key stays on this machine. */
+function sign(dir) {
+  if (!dir || !existsSync(dir)) die('usage: sign <dir>');
+  if (!process.env.TAURI_SIGNING_PRIVATE_KEY) die('set TAURI_SIGNING_PRIVATE_KEY (path or content of the updater key)');
+  const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  // `tauri signer sign` reads a key file only from _PATH; the build accepts either in TAURI_SIGNING_PRIVATE_KEY.
+  const env = { ...process.env };
+  if (existsSync(env.TAURI_SIGNING_PRIVATE_KEY)) {
+    env.TAURI_SIGNING_PRIVATE_KEY_PATH = env.TAURI_SIGNING_PRIVATE_KEY;
+    delete env.TAURI_SIGNING_PRIVATE_KEY;
+  }
+  for (const f of readdirSync(dir).filter((f) => f.startsWith('platforms-'))) {
+    const path = join(dir, f);
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    for (const entry of Object.values(manifest)) {
+      if (entry.signature) continue;
+      const file = join(dir, entry.file);
+      if (!existsSync(file)) die(`missing ${file}`);
+      // The signature binds this checkout's version: run it in the release checkout of that version.
+      if (!entry.file.includes(`_${VERSION}_`)) die(`${entry.file} is not version ${VERSION}: run sign in the release/<v> checkout`);
+      // The key and its password come from the environment, never from the command line.
+      // Bound to the version like the build's own signatures (trusted comment `version:`).
+      execFileSync(npx, ['tauri', 'signer', 'sign', '--app-version', VERSION, file], {
+        cwd: ROOT,
+        env,
+        stdio: 'inherit',
+        shell: process.platform === 'win32',
+      });
+      entry.signature = readFileSync(`${file}.sig`, 'utf8').trim();
+      // The manifest carries the signature; a leftover .sig would be published as an installer.
+      rmSync(`${file}.sig`);
+      console.log(`  signed ${entry.file}`);
+    }
+    writeFileSync(path, JSON.stringify(manifest, null, 2));
+  }
 }
 
 function publish(notesPath, dirs) {
@@ -110,6 +160,7 @@ function publish(notesPath, dirs) {
     for (const f of readdirSync(dir)) {
       if (f.startsWith('platforms-')) {
         for (const [key, { file, signature }] of Object.entries(JSON.parse(readFileSync(join(dir, f), 'utf8')))) {
+          if (!signature) die(`${f} in ${dir} is not signed yet: run sign <dir> first`);
           platforms[key] = {
             signature,
             url: `https://github.com/${REPO}/releases/download/v${VERSION}/${file}`,
@@ -143,5 +194,6 @@ function publish(notesPath, dirs) {
 
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === 'build') build();
+else if (cmd === 'sign') sign(rest[0]);
 else if (cmd === 'publish') publish(rest[0], rest.slice(1));
-else die('usage: node scripts/release.mjs build | publish <notes.md> [dir ...]');
+else die('usage: node scripts/release.mjs build | sign <dir> | publish <notes.md> [dir ...]');
