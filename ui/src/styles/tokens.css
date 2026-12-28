@@ -88,6 +88,9 @@
   --speed-usable-bg: #fef9c3;
   --speed-slow: #c2410c;
   --speed-slow-bg: #ffedd5;
+  /* Model rows: tint of a model not on the disk, small text on the tint. */
+  --row-available: #64748b;
+  --row-muted: var(--text-muted);
 
   color-scheme: light;
 }
@@ -125,6 +128,8 @@
     --speed-usable-bg: #36300f;
     --speed-slow: #fb923c;
     --speed-slow-bg: #3d2312;
+    --row-available: #94a3b8;
+    --row-muted: var(--text);
 
     color-scheme: dark;
   }
@@ -162,6 +167,8 @@
   --speed-usable-bg: #36300f;
   --speed-slow: #fb923c;
   --speed-slow-bg: #3d2312;
+  --row-available: #94a3b8;
+  --row-muted: var(--text);
 
   color-scheme: dark;
 }
