@@ -212,6 +212,19 @@ impl RunningServer {
         &self.token
     }
 
+    /// A server that is already listening on `port`, without a process (tests).
+    #[cfg(test)]
+    pub(crate) fn listening(port: u16) -> Self {
+        RunningServer {
+            port,
+            token: "secret".into(),
+            model_path: PathBuf::new(),
+            started: Instant::now(),
+            kill: None,
+            exit: watch::channel(None).1,
+        }
+    }
+
     /// `Some` once the process has exited (crash or stop).
     pub fn exit_info(&self) -> Option<ExitInfo> {
         self.exit.borrow().clone()
@@ -586,6 +599,14 @@ pub struct ChatOutcome {
     pub prompt_ms: Option<f64>,
     pub prompt_per_second: Option<f64>,
     pub predicted_ms: Option<f64>,
+}
+
+impl ChatOutcome {
+    /// The engine stopped because the window or the token limit was full, not
+    /// because the model was done: text and tool calls may be incomplete.
+    pub fn is_cut(&self) -> bool {
+        !self.cancelled && self.finish_reason.as_deref() == Some("length")
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

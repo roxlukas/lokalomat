@@ -18,6 +18,10 @@ use serde_json::{Value, json};
 
 pub const CONTENT_TYPE: &str = "text/event-stream";
 
+/// Says nothing new, only that the answer is still being written (ADR 0070).
+/// A comment line: every SSE client skips it.
+pub const KEEP_ALIVE: &str = ": keep-alive\n\n";
+
 /// One piece of the answer.
 pub fn text_event(text: &str) -> String {
     let chunk = json!({
