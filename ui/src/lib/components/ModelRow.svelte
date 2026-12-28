@@ -10,7 +10,7 @@
   import { getLocale, t } from '../i18n/index.svelte';
   import { EXTERNAL_NAMES, inTauri, ipc, type BudgetKind, type ModelView, type VariantView } from '../ipc';
   import { formatBytes, formatMb, formatPercent } from '../format';
-  import { primaryVariant, scoreFor, type SortKey } from '../modelFilters';
+  import { isInstalled, primaryVariant, scoreFor, type SortKey } from '../modelFilters';
   import { downloads, models } from '../stores.svelte';
   import { settings } from '../settings.svelte';
   import { describeEnqueue, describeError } from '../feedback';
@@ -40,6 +40,8 @@
   /** The program the model belongs to (ADR 0069): its files stay as they are. */
   let app = $derived(model.external ? EXTERNAL_NAMES[model.external.source] : '');
   let problem = $derived(model.external?.problem ?? null);
+  /** Green row: ready to use. A model that cannot run stays grey, also when its file is on the disk. */
+  let ready = $derived(isInstalled(model) && !problem);
   let meta = $derived(
     // The label has the quantisation and the program: "Q4_K_M · Ollama".
     model.external ? [primary?.label ?? app, model.publisher].filter(Boolean).join(' · ') : model.publisher || t('models.custom.source.disk'),
@@ -206,7 +208,7 @@
   {/if}
 {/snippet}
 
-<article class="row" class:open>
+<article class="row" class:ready class:open>
   <div class="summary">
     <button type="button" class="toggle" aria-expanded={open} aria-controls={panelId} onclick={() => (open = !open)}>
       <ChevronDown size={16} aria-hidden="true" class="chev" />
@@ -324,7 +326,18 @@
   .row {
     border: 1px solid var(--border);
     border-radius: var(--radius-m);
-    background: var(--surface);
+    --row-tint: var(--row-available);
+    background:
+      linear-gradient(
+        to right,
+        color-mix(in srgb, var(--row-tint) 30%, transparent),
+        color-mix(in srgb, var(--row-tint) 0%, transparent) 50%
+      ),
+      var(--surface);
+  }
+
+  .row.ready {
+    --row-tint: var(--ok);
   }
 
   .row.open {
@@ -375,7 +388,7 @@
 
   .meta,
   .muted {
-    color: var(--text-muted);
+    color: var(--row-muted);
   }
 
   .meta,
@@ -494,7 +507,7 @@
   }
 
   .facts dt {
-    color: var(--text-muted);
+    color: var(--row-muted);
   }
 
   .facts dd {
@@ -529,7 +542,7 @@
 
   .variants thead th {
     border-top: 0;
-    color: var(--text-muted);
+    color: var(--row-muted);
     font-weight: 500;
   }
 
