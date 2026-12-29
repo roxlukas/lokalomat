@@ -30,6 +30,8 @@ Pierwszy błąd zatrzymuje bramkę — dalsze, droższe kroki się nie uruchamia
 
 **GitHub Actions jest wyłączony** (decyzja właściciela z 2026-11-16, brak rozliczeń na koncie GitHub). Workflowy `.github/workflows/quality-gate.yml` i `ci.yml` zostają w repozytorium, ale się nie uruchamiają — jedynym sprawdzeniem jest lokalna bramka. Lokalnie sprawdzany jest tylko system, na którym ją uruchamiamy; macOS i Ubuntu nie są teraz sprawdzane automatycznie (Ubuntu można sprawdzić, uruchamiając `sh scripts/quality-gate.sh pr` na komputerze z Ubuntu). Ponowne włączenie: `gh workflow enable CI` i `gh workflow enable "Bramka jakości"`.
 
+W publicznym repozytorium workflowy działają: Windows oraz Ubuntu 24.04 i 26.04. macOS jest wyjęty z `ci.yml` (decyzja właściciela z 2026-12-29), dopóki nie ma wydań na ten system, więc błędy widoczne tylko na macOS nie wyjdą w testach. Powrót: dopisz `macos-latest` do `matrix.os`.
+
 Warunki trybów:
 
 - **`commit`**: na dysku nie może być zmian spoza commita — ani niedodanych zmian, ani nowych, niedodanych plików. Testy działają na plikach z dysku, więc tylko wtedy sprawdzają dokładnie to, co zapisujemy.
