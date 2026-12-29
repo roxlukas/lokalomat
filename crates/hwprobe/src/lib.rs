@@ -219,6 +219,12 @@ impl GpuInfo {
     }
 }
 
+/// Free memory right now, in MB, of the NVIDIA card with the most memory.
+/// `None` without such a card, or when the driver does not say (unified memory).
+pub fn free_nvidia_vram_mb() -> Option<u64> {
+    gpu::free_nvidia_vram_mb()
+}
+
 /// RAM free right now in MB (the OS "available" figure, which counts the file
 /// cache it can drop). `None` when it cannot be read.
 pub fn available_ram_mb() -> Option<u64> {

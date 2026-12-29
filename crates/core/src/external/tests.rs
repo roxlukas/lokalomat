@@ -141,6 +141,27 @@ fn finds_an_ollama_model_with_its_projector() {
     assert!(m.model.variants[0].files[1].is_optional());
 }
 
+/// ADR 0074: a drafter comes along, one of another kind is left out.
+#[test]
+fn finds_the_drafter_of_an_ollama_model() {
+    for (arch, expected) in [("dflash", true), ("llama", false)] {
+        let pc = Pc::new();
+        let draft = gguf(&[("general.architecture", Value::Text(arch))], &[]);
+        let layers = [
+            pc.layer("model", 1, &chat_model("muse-glimmer")),
+            pc.layer("draft", 2, &draft),
+        ];
+        pc.manifest(&format!("{LIBRARY}/muse-glimmer-1.5/latest"), &layers);
+        let m = pc.one();
+        assert_eq!(m.problem, None);
+        let found = m.files.iter().any(|f| f.path == "dflash.gguf");
+        assert_eq!(found, expected, "{arch}");
+        let roles = &m.model.variants[0].files;
+        assert_eq!(roles.iter().any(|f| f.is_drafter()), expected, "{arch}");
+        assert!(!m.model.features.iter().any(|f| f == "vision"));
+    }
+}
+
 #[test]
 fn names_of_ollama_models() {
     let pc = Pc::new();

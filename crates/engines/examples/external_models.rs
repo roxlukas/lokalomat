@@ -4,12 +4,14 @@
 //! cargo run -p lokalsi-engines --example external_models -- <work dir> [name …]
 //!
 //! `<work dir>/engines` keeps the engine; `CUDA_VISIBLE_DEVICES=-1` runs on the CPU.
+//! `DRAFTER=<file>` replaces the models' own drafters (ADR 0074), e.g. a damaged one.
 //! `IMAGE=<file.png>` is shown to models that can see.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use lokalsi_core::catalog::ModelFile;
 use lokalsi_core::db::Db;
 use lokalsi_core::external::{self, ExternalModel, Places};
 use lokalsi_core::settings::AppSettings;
@@ -23,8 +25,8 @@ impl EngineEvents for Quiet {}
 
 fn request(m: &ExternalModel) -> LoadRequest {
     let variant = &m.model.variants[0];
-    let local = |optional: bool| {
-        let file = variant.files.iter().find(|f| f.is_optional() == optional)?;
+    let local = |wanted: fn(&ModelFile) -> bool| {
+        let file = variant.files.iter().find(|f| wanted(f))?;
         let found = m.files.iter().find(|f| f.path == file.path)?;
         Some(found.local.clone())
     };
@@ -32,13 +34,16 @@ fn request(m: &ExternalModel) -> LoadRequest {
         model_id: m.model.id.clone(),
         variant_id: variant.id.clone(),
         name: format!("{} {}", m.model.name, variant.label),
-        path: local(false).expect("a model file"),
+        path: local(|f| !f.is_optional()).expect("a model file"),
         memory_estimate_mb: variant.memory_estimate_mb,
         supports_tools: false,
         ctx_size: Some(4096),
         ctx_limit: 4096,
         kv_compact: false,
-        projector: local(true),
+        projector: local(ModelFile::is_projector),
+        drafter: std::env::var_os("DRAFTER")
+            .map(PathBuf::from)
+            .or_else(|| local(ModelFile::is_drafter)),
         ngram_table: variant.ngram_table().is_some(),
         min_engine_version: None,
         moe: false,

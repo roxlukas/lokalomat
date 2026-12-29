@@ -25,7 +25,7 @@ use crate::llama::{ChatMessage, ChatOutcome, ChatParams};
 use crate::queue::{DecisionRequest, JobQueue};
 use crate::service::{
     EngineService, LoadRequest, MAX_SERVER_CTX, MAX_TOOLS_CTX, SlotView, Upstream, chosen_ctx,
-    ctx_plan_measured, error_codes, measured_kv_per_1k_mb, weights_fit,
+    ctx_plan_measured, error_codes, measured_kv_per_1k_mb, plan_drafter, weights_fit,
 };
 
 /// A failure with a code the UI translates (`jobs.errors.*` / `errors.*`).
@@ -83,6 +83,14 @@ impl Resolved {
         self.files
             .iter()
             .find(|(role, _)| role == lokalsi_core::catalog::ROLE_MMPROJ)
+            .map(|(_, p)| p.clone())
+    }
+
+    /// The drafter made for the model (ADR 0074), when downloaded.
+    pub fn drafter(&self) -> Option<PathBuf> {
+        self.files
+            .iter()
+            .find(|(role, _)| role == lokalsi_core::catalog::ROLE_DRAFTER)
             .map(|(_, p)| p.clone())
     }
 
@@ -153,7 +161,7 @@ impl LibraryResolver {
                     f.role.clone().unwrap_or_else(|| "model".into()),
                     PathBuf::from(&i.local_path),
                 )),
-                // A missing vision projector leaves a text-only model (ADR 0054).
+                // Without its projector or drafter the model still chats (ADR 0054, 0074).
                 None if f.is_optional() => {}
                 None => return None,
             }
@@ -374,13 +382,17 @@ impl ModeRunner {
         let path = r
             .main_file()
             .ok_or_else(|| ModeError::new("no_model", "variant without a model file"))?;
-        let plan = ctx_plan_measured(
+        let kv = measured_kv_per_1k_mb(&path);
+        let ctx_size = chosen_ctx(self.resolver.context_size(), &path);
+        let (budget, drafter) = plan_drafter(
             self.resolver.budget_mb(),
             r.variant.memory_estimate_mb,
+            kv,
             MAX_TOOLS_CTX,
-            measured_kv_per_1k_mb(&path),
+            ctx_size,
+            r.drafter().filter(|_| self.llm.allows_drafter()),
         );
-        let ctx_size = chosen_ctx(self.resolver.context_size(), &path);
+        let plan = ctx_plan_measured(budget, r.variant.memory_estimate_mb, MAX_TOOLS_CTX, kv);
         let weights_fit_gpu = weights_fit(
             self.resolver.budget_mb(),
             r.variant.memory_estimate_mb,
@@ -397,6 +409,7 @@ impl ModeRunner {
             ctx_limit: plan.ctx_limit,
             kv_compact: plan.kv_compact,
             projector: r.projector(),
+            drafter,
             ngram_table: r.has_ngram_table(),
             min_engine_version: r.model.min_engine_version.clone(),
             moe: r.model.tags.iter().any(|t| t == "moe"),
@@ -409,16 +422,27 @@ impl ModeRunner {
     /// server's own setting fixes one (ADR 0042).
     pub fn server_load_request(&self, model: Option<&ModelRef>) -> Result<LoadRequest, ModeError> {
         let mut load = self.load_request(model)?;
-        let plan = ctx_plan_measured(
+        let kv = measured_kv_per_1k_mb(&load.path);
+        let chosen = chosen_ctx(self.resolver.server_context_size(), &load.path);
+        // The server's window is larger, so the drafter is weighed again.
+        let drafter = self
+            .resolver
+            .resolve(Modality::Llm, model, false)?
+            .drafter()
+            .filter(|_| self.llm.allows_drafter());
+        let (budget, drafter) = plan_drafter(
             self.resolver.budget_mb(),
             load.memory_estimate_mb,
+            kv,
             MAX_SERVER_CTX,
-            measured_kv_per_1k_mb(&load.path),
+            chosen,
+            drafter,
         );
+        let plan = ctx_plan_measured(budget, load.memory_estimate_mb, MAX_SERVER_CTX, kv);
+        load.drafter = drafter;
         load.ctx_limit = plan.ctx_limit;
         load.kv_compact = plan.kv_compact;
-        load.ctx_size =
-            chosen_ctx(self.resolver.server_context_size(), &load.path).or(Some(plan.ctx_limit));
+        load.ctx_size = chosen.or(Some(plan.ctx_limit));
         Ok(load)
     }
 
@@ -568,6 +592,7 @@ impl ModeRunner {
             ctx_limit: ctx,
             kv_compact: plan.kv_compact,
             projector: None,
+            drafter: None,
             ngram_table: false,
             min_engine_version: r.model.min_engine_version.clone(),
             moe: r.model.tags.iter().any(|t| t == "moe"),

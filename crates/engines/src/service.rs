@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use lokalsi_core::catalog::DRAFTER_BUFFERS_MB;
 use lokalsi_core::chats::{Chats, ContextUsage, Message, MessageStatus, Role};
 use lokalsi_core::db::{Db, DbError, now_secs};
 use lokalsi_core::model_params::{ContextOverflow, ModelParams, ModelSettings};
@@ -191,6 +192,86 @@ pub fn weights_fit(budget_mb: Option<u64>, model_mb: u64, measured_kv_per_1k: Op
     // MIN_CTX (2k) tokens of q8_0 cache take as much as 1k tokens of f16.
     let kv = measured_kv_per_1k.unwrap_or(guess);
     weights + kv + CTX_RESERVE_MB <= budget
+}
+
+/// GPU memory of the drafter in `path`: its file and buffers (ADR 0074);
+/// `None` when the file is gone.
+fn drafter_mb(path: &Path) -> Option<u64> {
+    let bytes = std::fs::metadata(path).ok()?.len();
+    Some(bytes.div_ceil(1024 * 1024) + DRAFTER_BUFFERS_MB)
+}
+
+/// GPU memory of a model of `model_mb` (catalog estimate) with a window of
+/// `ctx` tokens, and the reserve next to it.
+fn model_need_mb(model_mb: u64, measured_kv_per_1k: Option<u64>, ctx: u32, compact: bool) -> u64 {
+    let guess = kv_per_1k_mb(model_mb);
+    let weights = model_mb.saturating_sub(guess * ESTIMATE_CTX_TOKENS / 1024);
+    let kv = measured_kv_per_1k.unwrap_or(guess) * u64::from(ctx) / 1024;
+    let kv = if compact { kv.div_ceil(2) } else { kv };
+    weights + kv + CTX_RESERVE_MB
+}
+
+/// The running server also serves a request that wants `wanted` (ADR 0074):
+/// the arguments are the same, or differ only in whether the model's own
+/// drafter is on. The chat and the local server weigh it with different
+/// windows, and reloading the model in turns costs more than the drafter gives.
+/// A drafter downloaded after the load (`since`, seconds) is worth a reload.
+fn launch_still_good(loaded: &LaunchExtras, wanted: &LaunchExtras, since: i64) -> bool {
+    if loaded == wanted {
+        return true;
+    }
+    let own = |e: &LaunchExtras| e.draft.as_ref().is_none_or(|d| d.own_type);
+    let plain = |e: &LaunchExtras| LaunchExtras {
+        draft: None,
+        ..e.clone()
+    };
+    let arrived = |d: &DraftLaunch| {
+        let modified = std::fs::metadata(&d.path).and_then(|m| m.modified()).ok();
+        modified
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|t| t.as_secs() as i64 > since)
+    };
+    own(loaded)
+        && own(wanted)
+        && plain(loaded) == plain(wanted)
+        && (loaded.draft.is_some() || !wanted.draft.as_ref().is_some_and(arrived))
+}
+
+/// Decides whether the model's own `drafter` is loaded (ADR 0074) and lowers
+/// `budget_mb` by its memory when it is. It must fit next to the weights and
+/// the whole window (`ctx_size`, else the automatic one): moving layers to RAM
+/// or a smaller window would cost more than it gives. Off for an unknown budget.
+pub fn plan_drafter(
+    budget_mb: Option<u64>,
+    model_mb: u64,
+    measured_kv_per_1k: Option<u64>,
+    max: u32,
+    ctx_size: Option<u32>,
+    drafter: Option<PathBuf>,
+) -> (Option<u64>, Option<PathBuf>) {
+    let (Some(budget), Some(path)) = (budget_mb, drafter) else {
+        return (budget_mb, None);
+    };
+    let Some(size) = drafter_mb(&path) else {
+        return (budget_mb, None);
+    };
+    let left = budget.saturating_sub(size);
+    let plan = |b| ctx_plan_measured(Some(b), model_mb, max, measured_kv_per_1k);
+    let (alone, with) = (plan(budget), plan(left));
+    let ctx = ctx_size.unwrap_or(alone.ctx_limit);
+    let fits = model_need_mb(model_mb, measured_kv_per_1k, ctx, with.kv_compact) <= left;
+    tracing::debug!(
+        size_mb = size,
+        budget_mb = budget,
+        ctx,
+        fits,
+        "drafter of the model"
+    );
+    if fits {
+        (Some(left), Some(path))
+    } else {
+        (budget_mb, None)
+    }
 }
 
 /// Where the experts of `req` go (ADR 0067). Only a MoE model on Auto layers
@@ -406,6 +487,8 @@ pub struct LoadRequest {
     pub kv_compact: bool,
     /// Vision projector (`--mmproj`) of a model that can see (ADR 0054).
     pub projector: Option<PathBuf>,
+    /// The model's own drafter, when there is room for it ([`plan_drafter`], ADR 0074).
+    pub drafter: Option<PathBuf>,
     /// The model is a split GGUF with an n-gram embedding table (ADR 0058):
     /// it loads into RAM or stays on the disk, by free RAM.
     pub ngram_table: bool,
@@ -1070,6 +1153,8 @@ impl EngineService {
         let loaded = self.lock().loaded.clone();
         let path = self.lock().server.as_ref().map(|s| s.model_path.clone());
         let projector = self.lock().loaded_extras.projector.clone();
+        let drafter = self.lock().loaded_extras.draft.clone();
+        let drafter = drafter.filter(|d| d.own_type).map(|d| d.path);
         let ngram_table = self.lock().loaded_extras.ngram.is_some();
         let loaded_extras_moe = self.lock().loaded_extras.moe;
         self.stop_server().await;
@@ -1085,6 +1170,7 @@ impl EngineService {
                 ctx_limit: loaded.ctx,
                 kv_compact: loaded.kv_compact,
                 projector,
+                drafter,
                 ngram_table,
                 min_engine_version: None,
                 moe: loaded_extras_moe.is_some(),
@@ -1135,7 +1221,10 @@ impl EngineService {
             return Err((error_codes::MODEL_FILES, req.path.display().to_string()));
         }
         self.set_state(EngineState::Starting, None);
-        let extras = self.launch_extras(req);
+        let mut extras = self.launch_extras(req);
+        if !self.drafter_has_free_memory(req, ctx, &extras).await {
+            extras.draft = None;
+        }
         if let Some(n) = extras.ngram {
             tracing::info!(model = %req.model_id, placement = ?n, "n-gram table placement chosen by free RAM");
         }
@@ -1160,7 +1249,7 @@ impl EngineService {
             }
         }
         let _clear = ClearLoading(self);
-        let config = ServerConfig {
+        let mut config = ServerConfig {
             binary,
             model_path: req.path.clone(),
             ctx,
@@ -1170,7 +1259,19 @@ impl EngineService {
             launch: self.manifest.launch.clone(),
         };
         let mut on_answer = || on_status(MessageStatus::LoadingModel);
-        match llama::start(&config, &self.http, cancel, &mut on_answer).await {
+        let mut started = llama::start(&config, &self.http, cancel, &mut on_answer).await;
+        // The drafter is an extra: when the engine stops with it (too little
+        // memory, damaged file), the model loads without it (ADR 0074).
+        let own_drafter = extras.draft.as_ref().is_some_and(|d| d.own_type);
+        if own_drafter
+            && let Err(e @ (StartError::Exited(_) | StartError::Unsupported(_))) = &started
+        {
+            tracing::warn!(error = %e, model = %req.model_id, "engine did not start with the drafter, trying without it");
+            extras.draft = None;
+            config.extras.draft = None;
+            started = llama::start(&config, &self.http, cancel, &mut on_answer).await;
+        }
+        match started {
             Ok(server) => {
                 let exited = server.exited();
                 {
@@ -1213,6 +1314,7 @@ impl EngineService {
     /// True when `req` with context `ctx` needs a (re)start of the server.
     fn needs_load(&self, req: &LoadRequest, ctx: u32) -> bool {
         let extras = self.launch_extras(req);
+        let own_drafter = |e: &LaunchExtras| e.draft.as_ref().is_some_and(|d| d.own_type);
         let inner = self.lock();
         !matches!(
             (&inner.server, &inner.loaded),
@@ -1223,9 +1325,51 @@ impl EngineService {
                     // Ollama can put a new file under the same name (ADR 0069).
                     && server.model_path == req.path
                     && loaded.ctx >= ctx
-                    && loaded.kv_compact == req.kv_compact
-                    && inner.loaded_extras == extras
+                    // The drafter's memory can also change the cache format.
+                    && (loaded.kv_compact == req.kv_compact || own_drafter(&extras) || own_drafter(&inner.loaded_extras))
+                    && launch_still_good(&inner.loaded_extras, &extras, loaded.since)
         )
+    }
+
+    /// False when the model's own drafter would not fit in the memory that is
+    /// free on the card now: other programs use it too, and llama.cpp does not
+    /// count the drafter when it fits the model. True when there is no such
+    /// drafter or the free memory is unknown.
+    async fn drafter_has_free_memory(
+        &self,
+        req: &LoadRequest,
+        ctx: u32,
+        extras: &LaunchExtras,
+    ) -> bool {
+        let Some(draft) = extras.draft.as_ref().filter(|d| d.own_type) else {
+            return true;
+        };
+        let kv = measured_kv_per_1k_mb(&req.path);
+        let need = model_need_mb(req.memory_estimate_mb, kv, ctx, req.kv_compact)
+            + drafter_mb(&draft.path).unwrap_or(0);
+        // The driver may need a moment to free the memory of the last model.
+        for wait_ms in [0, 500, 1000] {
+            tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+            match lokalsi_hwprobe::free_nvidia_vram_mb() {
+                Some(free) if free < need => {
+                    tracing::debug!(free, need, "not enough free GPU memory for the drafter");
+                }
+                _ => return true,
+            }
+        }
+        tracing::info!(model = %req.model_id, need_mb = need, "drafter left out, other programs use the GPU memory");
+        false
+    }
+
+    /// A model's own drafter may run here: it was checked with a graphics card
+    /// only (ADR 0074). An engine that is not installed yet does not decide.
+    pub fn allows_drafter(&self) -> bool {
+        let cpu_build = self
+            .installed()
+            .ok()
+            .flatten()
+            .is_some_and(|i| i.backend == "cpu");
+        !cpu_build && self.profile().is_none_or(|p| p.primary_gpu().is_some())
     }
 
     /// Marks the engine crashed when the process dies on its own.
@@ -1335,10 +1479,17 @@ impl EngineService {
             }
             path.map(|path| DraftLaunch {
                 path,
+                own_type: false,
                 p_min: params.draft_p_min,
                 n_min: params.draft_min,
                 n_max: params.draft_max,
             })
+        });
+        // The model's own drafter, unless the Inspector names another (ADR 0074).
+        let draft = draft.or_else(|| {
+            let own = req.drafter.clone().filter(|p| p.is_file())?;
+            let ready = self.engine_ready(Some(llama::DRAFTER_MIN_ENGINE));
+            (ready && self.allows_drafter()).then(|| DraftLaunch::own(own))
         });
         LaunchExtras {
             gpu_layers: params.gpu_layers,
@@ -1377,7 +1528,8 @@ impl EngineService {
         ))
     }
 
-    /// The installed GGUF model file of a variant (not a vision projector).
+    /// The installed GGUF model file of a variant (not a vision projector
+    /// or a drafter).
     fn model_file(&self, model_id: &str, variant_id: &str) -> Option<PathBuf> {
         let files = self
             .db
@@ -1390,7 +1542,8 @@ impl EngineService {
             // The library's name of the file: Ollama's files have none (ADR 0069).
             .filter(|f| {
                 let name = f.file_path.to_lowercase();
-                name.ends_with(".gguf") && !name.contains("mmproj")
+                let extra = name.contains("mmproj") || name.starts_with("dflash");
+                name.ends_with(".gguf") && !extra
             })
             .map(|f| PathBuf::from(f.local_path))
             .find(|p| p.is_file())
@@ -1398,7 +1551,7 @@ impl EngineService {
 
     /// GPU memory `req` needs with the Inspector's arguments: the estimate
     /// scaled by the share of layers on the card (the rest stays in RAM),
-    /// plus the draft model's file.
+    /// plus the draft model's file (the model's own drafter also with its buffers).
     fn gpu_memory_mb(&self, req: &LoadRequest, extras: &LaunchExtras) -> u64 {
         let main = match extras.gpu_layers {
             None => req.memory_estimate_mb,
@@ -1413,8 +1566,11 @@ impl EngineService {
         let draft = extras
             .draft
             .as_ref()
-            .and_then(|d| std::fs::metadata(&d.path).ok())
-            .map_or(0, |m| m.len().div_ceil(1024 * 1024));
+            .map_or(0, |d| match drafter_mb(&d.path) {
+                Some(mb) if d.own_type => mb,
+                Some(mb) => mb - DRAFTER_BUFFERS_MB,
+                None => 0,
+            });
         main + draft
     }
 
@@ -2672,6 +2828,57 @@ mod tests {
     }
 
     #[test]
+    fn drafter_is_loaded_only_when_everything_fits() {
+        // Muse Glimmer 1.5 30B: estimate 19 226 MB, drafter 1 797 MB (ADR 0074).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dflash.gguf");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(1_883_980_192).unwrap();
+        let plan = |budget, ctx, drafter| {
+            plan_drafter(budget, 19_226, Some(20), MAX_TOOLS_CTX, ctx, drafter)
+        };
+        let some = || Some(path.clone());
+        let left = 24_064 - 1_797 - DRAFTER_BUFFERS_MB;
+        assert_eq!(plan(Some(24_064), None, some()), (Some(left), some()));
+        // A 16 GB card has no room; a huge window leaves none on 24 GB.
+        assert_eq!(plan(Some(15_872), None, some()), (Some(15_872), None));
+        let huge = Some(1_048_576);
+        assert_eq!(plan(Some(24_064), huge, some()), (Some(24_064), None));
+        assert_eq!(plan(None, None, some()), (None, None), "unknown budget");
+        assert_eq!(plan(Some(24_064), None, None), (Some(24_064), None));
+        let gone = Some(dir.path().join("gone.gguf"));
+        assert_eq!(plan(Some(24_064), None, gone), (Some(24_064), None));
+    }
+
+    #[test]
+    fn a_drafter_alone_does_not_reload_the_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dflash.gguf");
+        std::fs::write(&path, b"x").unwrap();
+        let plain = LaunchExtras::default();
+        let with = LaunchExtras {
+            draft: Some(DraftLaunch::own(path)),
+            ..LaunchExtras::default()
+        };
+        let later = now_secs() + 60;
+        assert!(launch_still_good(&plain, &plain, later));
+        // The chat has room for it, the server's window has not: both ways.
+        assert!(launch_still_good(&with, &plain, later));
+        assert!(launch_still_good(&plain, &with, later));
+        assert!(!launch_still_good(&plain, &with, 0), "just downloaded");
+        // Every other difference still reloads, also a draft model of the user.
+        let layers = LaunchExtras {
+            gpu_layers: Some(3),
+            ..with.clone()
+        };
+        assert!(!launch_still_good(&with, &layers, later));
+        let mut chosen = with.clone();
+        chosen.draft.as_mut().unwrap().own_type = false;
+        assert!(!launch_still_good(&with, &chosen, later));
+        assert!(!launch_still_good(&chosen, &plain, later));
+    }
+
+    #[test]
     fn weights_fit_reads_the_estimate_without_its_cache() {
         // Qwen4 35B-A3B UD-IQ4_XS: estimate 23 490 MB, ~19.7 GB of weights.
         assert!(weights_fit(None, 23_490, Some(30)), "unknown budget");
@@ -2696,6 +2903,7 @@ mod tests {
             ctx_limit: 8192,
             kv_compact: false,
             projector: None,
+            drafter: None,
             ngram_table: false,
             min_engine_version: None,
             moe: false,
@@ -2855,6 +3063,7 @@ mod tests {
             ctx_limit: 8192,
             kv_compact: true,
             projector: None,
+            drafter: None,
             ngram_table: false,
             min_engine_version: None,
             moe: false,
@@ -2973,6 +3182,7 @@ mod tests {
             ctx_limit: 4096,
             kv_compact: false,
             projector: None,
+            drafter: None,
             ngram_table: false,
             min_engine_version: None,
             moe: false,
@@ -3049,12 +3259,28 @@ mod tests {
             ctx_limit: DEFAULT_CTX,
             kv_compact: false,
             projector: None,
+            drafter: None,
             ngram_table: false,
             min_engine_version: None,
             moe: false,
             weights_fit_gpu: true,
         };
         s.pretend_loaded(dir.path(), port, &req);
+        // Its own drafter: on a graphics card only (ADR 0074).
+        let drafter = dir.path().join("dflash.gguf");
+        std::fs::write(&drafter, b"x").unwrap();
+        let fast = LoadRequest {
+            drafter: Some(drafter),
+            ..req.clone()
+        };
+        assert!(s.launch_extras(&fast).draft.is_some_and(|d| d.own_type));
+        let backend = |name: &str| {
+            let sql = "UPDATE installed_engines SET backend = ?1";
+            s.db.conn().execute(sql, params![name]).unwrap();
+        };
+        backend("cpu");
+        assert_eq!(s.launch_extras(&fast).draft, None);
+        backend("cuda");
         // The loaded model stays, unless its file was replaced (ADR 0069).
         let replaced = LoadRequest {
             path: dir.path().join("newer.gguf"),
@@ -3126,6 +3352,7 @@ mod tests {
             ctx_limit: DEFAULT_CTX,
             kv_compact: false,
             projector: None,
+            drafter: None,
             ngram_table: false,
             min_engine_version: None,
             moe: false,

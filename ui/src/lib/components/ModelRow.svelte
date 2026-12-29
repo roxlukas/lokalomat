@@ -8,7 +8,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { getLocale, t } from '../i18n/index.svelte';
-  import { EXTERNAL_NAMES, inTauri, ipc, type BudgetKind, type ModelView, type VariantView } from '../ipc';
+  import { EXTERNAL_NAMES, inTauri, ipc, type BudgetKind, type ModelView, type VariantState, type VariantView } from '../ipc';
   import { formatBytes, formatMb, formatPercent } from '../format';
   import { isInstalled, primaryVariant, scoreFor, type SortKey } from '../modelFilters';
   import { downloads, models } from '../stores.svelte';
@@ -76,6 +76,13 @@
     return v.downloaded - stale + live;
   }
 
+  /** Progress of the optional files alone: the model itself is on the disk. */
+  function extraFraction(v: VariantView): number | null {
+    const items = downloads.items.filter((i) => i.model_id === model.id && i.variant_id === v.id && i.status !== 'completed');
+    const size = items.reduce((s, i) => s + i.size, 0);
+    return size ? items.reduce((s, i) => s + downloads.downloaded(i), 0) / size : null;
+  }
+
   async function run(action: () => Promise<void>) {
     busy = true;
     try {
@@ -130,9 +137,26 @@
   </button>
 {/snippet}
 
+{#snippet progress(v: VariantView, state: VariantState, fraction: number | null)}
+  <span class="progress">
+    <span class="state state-{state}">
+      {state === 'downloading' && fraction !== null
+        ? t('models.row.downloading', { percent: formatPercent(fraction, getLocale()) })
+        : t(`models.row.${state}`)}
+    </span>
+    <ProgressBar
+      value={fraction}
+      label={t('models.row.progressLabel', { name: `${model.name} ${v.label}` })}
+      tone={state === 'failed' ? 'error' : state === 'paused' ? 'muted' : 'busy'}
+    />
+  </span>
+{/snippet}
+
 {#snippet actions(v: VariantView)}
   {#if v.state === 'installed'}
-    {#if v.projector_missing}
+    {#if v.extra_state}
+      {@render progress(v, v.extra_state, extraFraction(v))}
+    {:else if v.projector_missing}
       <button
         type="button"
         class="btn small"
@@ -141,6 +165,16 @@
         onclick={() => download(v)}
       >
         <Download size={14} aria-hidden="true" />{t('models.row.downloadVision')}
+      </button>
+    {:else if v.drafter_missing}
+      <button
+        type="button"
+        class="btn small"
+        disabled={busy || !hasDataDir || !v.supported_here}
+        title={t('models.row.drafterHint')}
+        onclick={() => download(v)}
+      >
+        <Download size={14} aria-hidden="true" />{t('models.row.downloadDrafter')}
       </button>
     {/if}
     {#if model.default_variant === v.id}
@@ -192,19 +226,7 @@
       <Download size={14} aria-hidden="true" />{t('models.row.download')}
     </button>
   {:else}
-    {@const fraction = v.size ? liveDownloaded(v) / v.size : null}
-    <span class="progress">
-      <span class="state state-{v.state}">
-        {v.state === 'downloading' && fraction !== null
-          ? t('models.row.downloading', { percent: formatPercent(fraction, getLocale()) })
-          : t(`models.row.${v.state}`)}
-      </span>
-      <ProgressBar
-        value={fraction}
-        label={t('models.row.progressLabel', { name: `${model.name} ${v.label}` })}
-        tone={v.state === 'failed' ? 'error' : v.state === 'paused' ? 'muted' : 'busy'}
-      />
-    </span>
+    {@render progress(v, v.state, v.size ? liveDownloaded(v) / v.size : null)}
   {/if}
 {/snippet}
 
@@ -346,7 +368,7 @@
 
   .summary {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 84px auto minmax(150px, auto);
+    grid-template-columns: minmax(160px, 1fr) auto 84px auto minmax(150px, auto);
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-3) var(--space-2) 0;
@@ -433,6 +455,7 @@
 
   .act {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);

@@ -137,7 +137,7 @@
       "speculative": "Szybsze odpowiedzi",
       "draftModel": "Model pomocniczy",
       "draftTip": "-md: mały model z tym samym słownikiem zgaduje kolejne słowa, a duży je sprawdza.",
-      "draftNone": "Bez modelu pomocniczego",
+      "draftNone": "Automatycznie",
       "draftGone": "{name} (niedostępny)",
       "draftEmpty": "Brak mniejszego modelu, który by pasował. Pobierz mniejszy model z tej samej rodziny.",
       "draft_p_min": "Próg pewności",
@@ -536,7 +536,9 @@
       "partial": "Brakuje części plików",
       "downloadMissing": "Pobierz brakujące",
       "downloadVision": "Pobierz obsługę obrazów",
-      "visionHint": "Dodatkowy plik, dzięki któremu model widzi obrazy w czacie."
+      "visionHint": "Dodatkowy plik, dzięki któremu model widzi obrazy w czacie.",
+      "downloadDrafter": "Pobierz przyspieszenie",
+      "drafterHint": "Dodatkowy plik, dzięki któremu model szybciej pisze odpowiedzi."
     },
     "details": {
       "languages": "Języki",

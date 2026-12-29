@@ -17,6 +17,8 @@ use crate::gguf::Summary;
 
 const LAYER_MODEL: &str = "application/vnd.ollama.image.model";
 const LAYER_PROJECTOR: &str = "application/vnd.ollama.image.projector";
+/// Drafter for speculative decoding (`DRAFT` in a Modelfile, ADR 0074).
+const LAYER_DRAFT: &str = "application/vnd.ollama.image.draft";
 const LAYER_ADAPTER: &str = "application/vnd.ollama.image.adapter";
 const LAYER_TENSOR: &str = "application/vnd.ollama.image.tensor";
 /// Manifests and configs are a few KB; anything bigger is something else.
@@ -235,7 +237,14 @@ fn add_model(
             local: PathBuf::new(),
             size,
         };
-        describe(config).into_model(Some(problem), &Summary::default(), vec![file], None, None)
+        describe(config).into_model(
+            Some(problem),
+            &Summary::default(),
+            vec![file],
+            None,
+            None,
+            None,
+        )
     };
 
     let Some(manifest) = gguf_version(root, manifest) else {
@@ -297,12 +306,27 @@ fn add_model(
             size,
         })
     });
+    // Only DFlash: its file tells llama.cpp how to use it.
+    let drafter = layers(LAYER_DRAFT).find_map(|l| {
+        let local = blob(root, &l.digest)?;
+        let (size, summary) = headers.read(&local).ok()?;
+        (summary.arch == "dflash").then(|| ExternalFile {
+            path: "dflash.gguf".into(),
+            local,
+            size,
+        })
+    });
     let part = ExternalFile {
         path: "model.gguf".into(),
         local: file,
         size: weights.size,
     };
-    found
-        .models
-        .push(describe(config).into_model(problem, &summary, vec![part], None, projector));
+    found.models.push(describe(config).into_model(
+        problem,
+        &summary,
+        vec![part],
+        None,
+        projector,
+        drafter,
+    ));
 }

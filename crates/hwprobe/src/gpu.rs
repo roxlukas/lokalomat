@@ -131,6 +131,15 @@ fn nvml() -> Option<Vec<GpuInfo>> {
     (!out.is_empty()).then_some(out)
 }
 
+pub(crate) fn free_nvidia_vram_mb() -> Option<u64> {
+    let nvml = Nvml::init().ok()?;
+    let memory = |i| nvml.device_by_index(i).ok()?.memory_info().ok();
+    (0..nvml.device_count().ok()?)
+        .filter_map(memory)
+        .max_by_key(|m| m.total)
+        .map(|m| m.free / (1024 * 1024))
+}
+
 fn nvidia_smi() -> Option<Vec<GpuInfo>> {
     let mut cmd = Command::new("nvidia-smi");
     cmd.args([
