@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04, ubuntu-26.04]
+        # No macos-latest: there is no macOS release now (owner, 2026-12-29). Add it back with one.
+        os: [windows-latest, ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
