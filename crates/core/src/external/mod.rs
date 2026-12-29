@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 
 pub use places::Places;
 
-use crate::catalog::{Modality, Model, ModelFile, ROLE_MMPROJ, ROLE_NGRAM, estimate_memory_mb};
+use crate::catalog::{
+    Modality, Model, ModelFile, ROLE_DRAFTER, ROLE_MMPROJ, ROLE_NGRAM, estimate_memory_mb,
+};
 use crate::db::{CustomModelRow, Db, DbError, FileSource, now_secs};
 use crate::gguf::{self, Summary};
 use crate::library::{CUSTOM_VARIANT, custom_model, slug_id};
@@ -477,6 +479,7 @@ impl Described<'_> {
         parts: Vec<ExternalFile>,
         ngram_part: Option<usize>,
         projector: Option<ExternalFile>,
+        drafter: Option<ExternalFile>,
     ) -> ExternalModel {
         let row = CustomModelRow {
             id: slug_id(self.source.id_prefix(), &self.name, self.key),
@@ -532,13 +535,14 @@ impl Described<'_> {
                 _ => file(f, "shard"),
             })
             .chain(projector.iter().map(|f| file(f, ROLE_MMPROJ)))
+            .chain(drafter.iter().map(|f| file(f, ROLE_DRAFTER)))
             .collect();
         variant.memory_estimate_mb = estimate_memory_mb(Modality::Llm, variant.memory_size());
         ExternalModel {
             source: self.source,
             problem,
             model,
-            files: parts.into_iter().chain(projector).collect(),
+            files: parts.into_iter().chain(projector).chain(drafter).collect(),
         }
     }
 }

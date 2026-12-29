@@ -6,11 +6,14 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use lokalsi_hwprobe::{FitReport, MemoryBudget, Speed, SpeedReport, fit, llm_fit, music_fit};
+use lokalsi_hwprobe::{
+    BudgetKind, FitReport, MemoryBudget, Speed, SpeedReport, fit, llm_fit, music_fit,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{
-    Catalog, Commercial, License, Modality, Model, ModelFile, Variant, estimate_memory_mb,
+    Catalog, Commercial, DRAFTER_BUFFERS_MB, License, Modality, Model, ModelFile, Variant,
+    estimate_memory_mb,
 };
 use crate::db::{CustomModelRow, Db, DbError, FileSource, InstalledFile, now_secs};
 use crate::downloads::{DownloadError, DownloadManager, DownloadStatus, PlannedFile, VariantPlan};
@@ -91,6 +94,14 @@ pub struct VariantView {
     /// chats, but cannot see images.
     #[serde(default)]
     pub projector_missing: bool,
+    /// The model's drafter is not downloaded yet (ADR 0074): it chats, but
+    /// slower. Only when this computer has room for the drafter.
+    #[serde(default)]
+    pub drafter_missing: bool,
+    /// Download of an optional file (projector, drafter) of an installed model,
+    /// which works meanwhile.
+    #[serde(default)]
+    pub extra_state: Option<VariantState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,9 +222,23 @@ impl<'a> Library<'a> {
                         .files
                         .iter()
                         .any(|f| files.iter().any(|i| i.file_path == f.path));
-                    let state = variant_state(all_installed, any_installed, &pending);
-                    let projector_missing = state == VariantState::Installed
-                        && v.files.iter().any(|f| f.is_optional() && !has(f));
+                    // Optional files on their way do not stop a complete model.
+                    let (state, extra_state) = if all_installed && !v.files.is_empty() {
+                        let extra =
+                            (!pending.is_empty()).then(|| variant_state(true, true, &pending));
+                        (VariantState::Installed, extra)
+                    } else {
+                        (variant_state(all_installed, any_installed, &pending), None)
+                    };
+                    let installed = state == VariantState::Installed;
+                    let projector_missing =
+                        installed && v.files.iter().any(|f| f.is_projector() && !has(f));
+                    let drafter_missing = installed
+                        && v.files.iter().any(|f| {
+                            f.is_drafter()
+                                && !has(f)
+                                && budget.is_some_and(|b| drafter_has_room(v, f, b))
+                        });
                     let downloaded = files.iter().map(|f| f.size).sum::<u64>()
                         + pending.iter().map(|d| d.downloaded).sum::<u64>();
                     let fit = budget.map(|b| match model.modality {
@@ -237,6 +262,8 @@ impl<'a> Library<'a> {
                         state,
                         downloaded,
                         projector_missing,
+                        drafter_missing,
+                        extra_state,
                     }
                 })
                 .collect();
@@ -454,6 +481,17 @@ impl<'a> Library<'a> {
             .find(|m| m.model.id == id)
             .ok_or_else(|| LibraryError::UnknownModel(id.to_owned()))
     }
+}
+
+/// The card can hold the weights and the drafter (ADR 0074); the engine also
+/// counts the context window (`plan_drafter`). Never without a graphics card.
+fn drafter_has_room(v: &Variant, drafter: &ModelFile, b: &MemoryBudget) -> bool {
+    let kv = lokalsi_hwprobe::kv_per_1k_mb(v.memory_estimate_mb)
+        * lokalsi_hwprobe::ESTIMATE_CTX_TOKENS
+        / 1024;
+    let weights = v.memory_estimate_mb.saturating_sub(kv);
+    let drafter = drafter.size.div_ceil(1024 * 1024) + DRAFTER_BUFFERS_MB;
+    b.kind != BudgetKind::Cpu && weights + drafter <= b.main_mb
 }
 
 fn variant_state(
@@ -721,6 +759,7 @@ pub fn starter_pack(models: &[ModelView], budget: &MemoryBudget, polish: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::downloads::DownloadItem;
     use lokalsi_hwprobe::{BudgetKind, MemoryBudget};
 
     fn budget(main_mb: u64, kind: BudgetKind) -> MemoryBudget {
@@ -916,6 +955,73 @@ mod tests {
             Path::new("D:/Lokalsi/models/whisper-tiny/q8_0")
         );
         assert!(plan.files[0].url.contains("/resolve/"));
+    }
+
+    #[test]
+    fn model_without_its_drafter_stays_installed() {
+        let catalog = Catalog::embedded().unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let files = &catalog.model("muse-glimmer-1.5-30b").unwrap().variants[0].files;
+        for f in files.iter().filter(|f| !f.is_drafter()) {
+            db.insert_installed_file(&InstalledFile {
+                model_id: "muse-glimmer-1.5-30b".into(),
+                variant_id: "int4_q4_k".into(),
+                file_path: f.path.clone(),
+                repo: f.repo.clone(),
+                local_path: format!("D:/m/{}", f.path),
+                size: f.size,
+                sha256: None,
+                source: FileSource::Download,
+            })
+            .unwrap();
+        }
+        let view = |budget: Option<MemoryBudget>, downloads: &[DownloadItem]| {
+            let lib = Library::new(&catalog, &db);
+            let list = lib.list(budget.as_ref(), downloads, None).unwrap();
+            let model = list
+                .iter()
+                .find(|m| m.model.id == "muse-glimmer-1.5-30b")
+                .unwrap();
+            model.variant("int4_q4_k").unwrap().clone()
+        };
+        let card = |mb| Some(budget(mb, BudgetKind::Gpu));
+        let v = view(card(24_064), &[]);
+        assert_eq!((v.state, v.extra_state), (VariantState::Installed, None));
+        assert!(v.drafter_missing);
+        assert!(!v.projector_missing, "it still sees images");
+        // Not offered where it would never be loaded.
+        assert!(!view(card(15_872), &[]).drafter_missing);
+        assert!(!view(Some(budget(60_000, BudgetKind::Cpu)), &[]).drafter_missing);
+        assert!(!view(None, &[]).drafter_missing);
+
+        // The model stays ready while the drafter downloads, waits or fails.
+        let drafter = files.iter().find(|f| f.is_drafter()).unwrap();
+        for (status, extra) in [
+            (DownloadStatus::Downloading, VariantState::Downloading),
+            (DownloadStatus::Paused, VariantState::Paused),
+            (DownloadStatus::Failed, VariantState::Failed),
+        ] {
+            let item = DownloadItem {
+                id: 1,
+                model_id: "muse-glimmer-1.5-30b".into(),
+                variant_id: "int4_q4_k".into(),
+                repo: drafter.repo.clone(),
+                file_path: drafter.path.clone(),
+                url: drafter.url(),
+                dest: "D:/m/d.gguf".into(),
+                size: drafter.size,
+                sha256: None,
+                gated: false,
+                downloaded: 1,
+                status,
+                error: None,
+                attempts: 0,
+                position: 0,
+            };
+            let v = view(card(24_064), &[item]);
+            assert_eq!(v.state, VariantState::Installed);
+            assert_eq!(v.extra_state, Some(extra));
+        }
     }
 
     #[test]

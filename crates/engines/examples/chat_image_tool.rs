@@ -181,6 +181,7 @@ async fn main() {
         ctx_limit: 8_192,
         kv_compact: false,
         projector: None,
+        drafter: None,
         ngram_table: false,
         min_engine_version: None,
         moe: false,

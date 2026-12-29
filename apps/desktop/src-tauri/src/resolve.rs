@@ -26,6 +26,7 @@ fn err(e: impl std::fmt::Display) -> CmdError {
 pub type Resolved = (Model, Variant, Vec<(String, PathBuf)>);
 
 /// `(role, local path)` of every file of a variant; `None` when one is missing.
+/// Without its projector or drafter the model still chats (ADR 0054, 0074).
 fn local_files(
     installed: &[InstalledFile],
     m: &Model,
@@ -33,8 +34,8 @@ fn local_files(
 ) -> Option<Vec<(String, PathBuf)>> {
     v.files
         .iter()
-        .map(|f| {
-            installed
+        .filter_map(|f| {
+            let found = installed
                 .iter()
                 .find(|i| i.model_id == m.id && i.variant_id == v.id && i.file_path == f.path)
                 .map(|i| {
@@ -42,7 +43,8 @@ fn local_files(
                         f.role.clone().unwrap_or_else(|| "model".into()),
                         PathBuf::from(&i.local_path),
                     )
-                })
+                });
+            (found.is_some() || !f.is_optional()).then_some(found)
         })
         .collect()
 }
@@ -231,4 +233,46 @@ impl ModelResolver for DesktopResolver {
 /// True when a model of `modality` is fully downloaded.
 pub fn has_model(state: &AppState, modality: Modality) -> bool {
     resolve(state, modality, None).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lokalsi_core::catalog::Catalog;
+    use lokalsi_core::db::FileSource;
+
+    /// A model installed before it got a drafter or a projector still works
+    /// for the phone and the local server (ADR 0054, 0074).
+    #[test]
+    fn optional_files_may_be_missing() {
+        let catalog = Catalog::embedded().unwrap();
+        let m = catalog.model("muse-glimmer-1.5-30b").unwrap();
+        let v = &m.variants[0];
+        let have = |wanted: &dyn Fn(&str) -> bool| -> Vec<InstalledFile> {
+            let files = v.files.iter();
+            files
+                .filter(|f| wanted(f.role.as_deref().unwrap_or("model")))
+                .map(|f| InstalledFile {
+                    model_id: m.id.clone(),
+                    variant_id: v.id.clone(),
+                    file_path: f.path.clone(),
+                    repo: f.repo.clone(),
+                    local_path: format!("D:/m/{}", f.path),
+                    size: f.size,
+                    sha256: None,
+                    source: FileSource::Download,
+                })
+                .collect()
+        };
+        let roles = |installed: &[InstalledFile]| {
+            let files = local_files(installed, m, v)?;
+            Some(files.into_iter().map(|(role, _)| role).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            roles(&have(&|r| r != "drafter")).unwrap(),
+            ["model", "mmproj"]
+        );
+        assert_eq!(roles(&have(&|r| r == "model")).unwrap(), ["model"]);
+        assert_eq!(roles(&have(&|r| r != "model")), None, "no weights");
+    }
 }

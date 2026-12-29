@@ -99,12 +99,28 @@ pub const ROLE_MMPROJ: &str = "mmproj";
 /// second shard, loaded by llama.cpp next to the first one. It stays off the
 /// graphics card, in RAM or read from the disk.
 pub const ROLE_NGRAM: &str = "ngram";
+/// Role of a drafter made for the model (DFlash, ADR 0074): a small model that
+/// guesses the next tokens, which the large one only checks.
+pub const ROLE_DRAFTER: &str = "drafter";
+/// GPU memory a drafter takes besides its file: its cache and compute buffers
+/// (measured: about 620 MB with a 32k window, ADR 0074).
+pub const DRAFTER_BUFFERS_MB: u64 = 700;
 
 impl ModelFile {
-    /// A file the model also runs without: a vision projector added to an
-    /// installed model later must not make it unusable (ADR 0054).
+    /// A file the model also runs without: a vision projector or a drafter
+    /// added to an installed model later must not make it unusable (ADR 0054, 0074).
     pub fn is_optional(&self) -> bool {
+        self.is_projector() || self.is_drafter()
+    }
+
+    /// The vision projector of a model that can see (ADR 0054).
+    pub fn is_projector(&self) -> bool {
         self.role.as_deref() == Some(ROLE_MMPROJ)
+    }
+
+    /// The drafter made for the model (ADR 0074).
+    pub fn is_drafter(&self) -> bool {
+        self.role.as_deref() == Some(ROLE_DRAFTER)
     }
 
     /// The n-gram embedding table of a split GGUF (ADR 0058).
@@ -151,7 +167,7 @@ impl Variant {
     }
 
     /// Bytes read for every token: the files without the optional vision
-    /// projector, which only runs on images (ADR 0054), and without the
+    /// projector, which only runs on images (ADR 0054), the drafter, and the
     /// n-gram table, of which a token reads a few rows (ADR 0058).
     pub fn weights_size(&self) -> u64 {
         self.files
@@ -162,11 +178,12 @@ impl Variant {
     }
 
     /// Bytes [`estimate_memory_mb`] is computed from: every file but the n-gram
-    /// table, which stays off the graphics card in RAM or on the disk (ADR 0058).
+    /// table, which stays off the graphics card in RAM or on the disk (ADR 0058),
+    /// and the drafter, which is loaded only when there is room (ADR 0074).
     pub fn memory_size(&self) -> u64 {
         self.files
             .iter()
-            .filter(|f| !f.is_ngram_table())
+            .filter(|f| !f.is_ngram_table() && !f.is_drafter())
             .map(|f| f.size)
             .sum()
     }
@@ -507,6 +524,18 @@ mod tests {
         let names: Vec<_> = v.files.iter().map(ModelFile::local_path).collect();
         assert!(names.contains(&"Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"));
         assert!(names.contains(&"Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"));
+    }
+
+    /// ADR 0074: the drafter is loaded only when there is room, so it is
+    /// optional and not part of the memory estimate.
+    #[test]
+    fn drafter_is_optional_and_stays_out_of_the_memory_estimate() {
+        let c = Catalog::embedded().unwrap();
+        let v = &c.model("muse-glimmer-1.5-30b").unwrap().variants[0];
+        let drafter = v.files.iter().find(|f| f.is_drafter()).expect("a drafter");
+        assert!(drafter.is_optional() && !drafter.is_projector());
+        assert_eq!(v.memory_size(), v.total_size() - drafter.size);
+        assert_eq!(v.memory_estimate_mb, 19_226, "as without the drafter");
     }
 
     /// ADR 0059: Qwen4 needs llama.cpp b12977 (v1.1.1); older builds fail

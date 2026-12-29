@@ -137,7 +137,7 @@
       "speculative": "Faster answers",
       "draftModel": "Helper model",
       "draftTip": "-md: a small model with the same vocabulary guesses words, the large one checks them.",
-      "draftNone": "No helper model",
+      "draftNone": "Automatic",
       "draftGone": "{name} (not available)",
       "draftEmpty": "No smaller model fits. Download a smaller model of the same family.",
       "draft_p_min": "Confidence threshold",
@@ -536,7 +536,9 @@
       "partial": "Some files are missing",
       "downloadMissing": "Download missing",
       "downloadVision": "Download image support",
-      "visionHint": "An extra file that lets the model see images in chat."
+      "visionHint": "An extra file that lets the model see images in chat.",
+      "downloadDrafter": "Download speed-up",
+      "drafterHint": "An extra file that lets the model write answers faster."
     },
     "details": {
       "languages": "Languages",

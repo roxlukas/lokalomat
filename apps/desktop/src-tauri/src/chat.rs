@@ -256,7 +256,7 @@ fn find_model(state: &AppState, requested: Option<(String, String)>) -> Res<Load
     let lib = Library::new(&state.catalog, &state.db);
     let defaults = state.db.default_models().map_err(db_err)?;
     let installed = state.db.installed_files().map_err(db_err)?;
-    // Installed: every file except an optional vision projector (ADR 0054).
+    // Installed: every file except an optional projector or drafter (ADR 0054, 0074).
     let is_installed = |m: &lokalsi_core::catalog::Model, v: &lokalsi_core::catalog::Variant| {
         v.files.iter().filter(|f| !f.is_optional()).all(|f| {
             installed
@@ -319,32 +319,42 @@ fn find_model(state: &AppState, requested: Option<(String, String)>) -> Res<Load
     // Automatic windows grow only as far as free GPU memory allows; tight
     // cards get the compact KV cache (ADR 0021).
     let path = PathBuf::from(&local.local_path);
-    let plan = lokalsi_engines::service::ctx_plan_measured(
+    let local_file = |f: &lokalsi_core::catalog::ModelFile| {
+        installed
+            .iter()
+            .find(|i| i.model_id == model.id && i.variant_id == variant.id && i.file_path == f.path)
+            .map(|i| PathBuf::from(&i.local_path))
+    };
+    let kv_per_1k = lokalsi_engines::service::measured_kv_per_1k_mb(&path);
+    let ctx_size = lokalsi_engines::service::chosen_ctx(ctx_size, &path);
+    // The model's own drafter, when there is room for it (ADR 0074).
+    let drafter = variant.files.iter().find(|f| f.is_drafter());
+    let drafter = drafter.filter(|_| state.llm.allows_drafter());
+    let (ctx_budget_mb, drafter) = lokalsi_engines::service::plan_drafter(
         budget_mb,
+        variant.memory_estimate_mb,
+        kv_per_1k,
+        lokalsi_engines::service::MAX_TOOLS_CTX,
+        ctx_size,
+        drafter.and_then(local_file),
+    );
+    let plan = lokalsi_engines::service::ctx_plan_measured(
+        ctx_budget_mb,
         variant.memory_estimate_mb,
         lokalsi_engines::service::MAX_TOOLS_CTX,
-        lokalsi_engines::service::measured_kv_per_1k_mb(&path),
+        kv_per_1k,
     );
-    let ctx_size = lokalsi_engines::service::chosen_ctx(ctx_size, &path);
     // Whether a MoE model with an n-gram table keeps its experts on the card (ADR 0067).
-    let weights_fit_gpu = lokalsi_engines::service::weights_fit(
-        budget_mb,
-        variant.memory_estimate_mb,
-        lokalsi_engines::service::measured_kv_per_1k_mb(&path),
-    );
+    let weights_fit_gpu =
+        lokalsi_engines::service::weights_fit(budget_mb, variant.memory_estimate_mb, kv_per_1k);
     // A model that can see loads its projector when it is downloaded (ADR 0054).
     let projector = model
         .features
         .iter()
         .any(|f| f == "vision")
-        .then(|| variant.files.iter().find(|f| f.is_optional()))
+        .then(|| variant.files.iter().find(|f| f.is_projector()))
         .flatten()
-        .and_then(|f| {
-            installed.iter().find(|i| {
-                i.model_id == model.id && i.variant_id == variant.id && i.file_path == f.path
-            })
-        })
-        .map(|i| PathBuf::from(&i.local_path));
+        .and_then(local_file);
     Ok(LoadRequest {
         model_id: model.id.clone(),
         variant_id: variant.id.clone(),
@@ -356,6 +366,7 @@ fn find_model(state: &AppState, requested: Option<(String, String)>) -> Res<Load
         ctx_limit: plan.ctx_limit,
         kv_compact: plan.kv_compact,
         projector,
+        drafter,
         // Its second shard must be installed too: llama.cpp loads it next to the first.
         ngram_table: variant.ngram_table().is_some_and(|t| {
             installed.iter().any(|i| {

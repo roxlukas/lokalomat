@@ -304,6 +304,10 @@ export interface VariantView {
   downloaded: number;
   /** A vision model without its projector yet (ADR 0054): chats, but cannot see images. */
   projector_missing?: boolean;
+  /** The model's drafter is not downloaded yet (ADR 0074): it chats, but slower. */
+  drafter_missing?: boolean;
+  /** Download of an optional file of an installed model, which works meanwhile. */
+  extra_state?: VariantState | null;
 }
 
 export interface ModelView {

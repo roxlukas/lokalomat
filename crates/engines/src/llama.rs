@@ -135,9 +135,31 @@ impl NgramPlacement {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DraftLaunch {
     pub path: PathBuf,
+    /// The file names its own type (DFlash, ADR 0074) and llama.cpp reads it;
+    /// `false` = a plain smaller model.
+    pub own_type: bool,
     pub p_min: Option<f32>,
     pub n_min: Option<u32>,
     pub n_max: Option<u32>,
+}
+
+/// Tokens a model's own drafter proposes at a time: the best for Polish text
+/// of 3, 4, 6 and 8 (ADR 0074); Ollama uses the same.
+const DRAFTER_N_MAX: u32 = 4;
+/// Oldest engine the drafters were checked with (b13563, ADR 0074).
+pub const DRAFTER_MIN_ENGINE: &str = "v1.2.0";
+
+impl DraftLaunch {
+    /// The drafter that comes with the model (ADR 0074).
+    pub fn own(path: PathBuf) -> Self {
+        Self {
+            path,
+            own_type: true,
+            p_min: None,
+            n_min: None,
+            n_max: Some(DRAFTER_N_MAX),
+        }
+    }
 }
 
 impl LaunchExtras {
@@ -151,14 +173,12 @@ impl LaunchExtras {
             args.extend(["-t".to_owned(), n.to_string()]);
         }
         if let Some(d) = &self.draft {
+            args.extend(["-md".to_owned(), d.path.to_string_lossy().into_owned()]);
             // `-md` alone turns drafting on only when the draft's GGUF names a
-            // type, so the plain draft type is always given.
-            args.extend([
-                "-md".to_owned(),
-                d.path.to_string_lossy().into_owned(),
-                "--spec-type".to_owned(),
-                "draft-simple".to_owned(),
-            ]);
+            // type, so a plain model gets the plain draft type.
+            if !d.own_type {
+                args.extend(["--spec-type".to_owned(), "draft-simple".to_owned()]);
+            }
             if let Some(p) = d.p_min {
                 args.extend(["--spec-draft-p-min".to_owned(), p.to_string()]);
             }
@@ -1241,6 +1261,7 @@ mod tests {
             cpu_threads: Some(6),
             draft: Some(DraftLaunch {
                 path: PathBuf::from("/m/small.gguf"),
+                own_type: false,
                 p_min: Some(0.75),
                 n_min: None,
                 n_max: Some(16),
@@ -1264,6 +1285,18 @@ mod tests {
                 "--spec-draft-n-max",
                 "16"
             ]
+        );
+    }
+
+    #[test]
+    fn drafter_of_the_model_picks_its_own_type() {
+        let extras = LaunchExtras {
+            draft: Some(DraftLaunch::own(PathBuf::from("/m/dflash.gguf"))),
+            ..LaunchExtras::default()
+        };
+        assert_eq!(
+            extras.args(),
+            ["-md", "/m/dflash.gguf", "--spec-draft-n-max", "4"]
         );
     }
 

@@ -1726,6 +1726,14 @@
               "size": 1664293760,
               "sha256": "7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827",
               "role": "mmproj"
+            },
+            {
+              "repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+              "path": "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+              "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa",
+              "size": 1883980192,
+              "sha256": "f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2",
+              "role": "drafter"
             }
           ],
           "memory_estimate_mb": 19226,

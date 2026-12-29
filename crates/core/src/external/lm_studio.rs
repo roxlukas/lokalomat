@@ -176,6 +176,7 @@ fn mlx_model(root: &Path, dir: &Path, size: u64) -> super::ExternalModel {
         vec![file],
         None,
         None,
+        None,
     )
 }
 
@@ -242,5 +243,6 @@ fn add_model(
         files,
         ngram_part,
         projector.cloned(),
+        None,
     ));
 }

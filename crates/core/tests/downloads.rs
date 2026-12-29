@@ -290,8 +290,11 @@ async fn pause_keeps_partial_file_and_resume_finishes() {
         only_item(&m).status == DownloadStatus::Downloading
     })
     .await;
-    // Give the stalled transfer time to write its first bytes.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The transfer stalls after two write buffers, so the first one gets to the disk.
+    wait_for("partial data on disk", Duration::from_secs(10), || {
+        file_len(&part_path(&dest)) > 0
+    })
+    .await;
     let id = only_item(&m).id;
     m.pause(id).unwrap();
     wait_for("paused", Duration::from_secs(10), || {
