@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Handler = (m: unknown) => void;
 let channel: { onmessage: Handler } | undefined;
@@ -23,6 +23,12 @@ async function load() {
   vi.resetModules();
   return import('./chat');
 }
+
+// The first import compiles the module and all it needs, which can take seconds on a cold
+// disk. Done here, so it does not count towards the time limit of the first test.
+beforeAll(async () => {
+  await import('./chat');
+}, 60_000);
 
 beforeEach(() => {
   channel = undefined;
