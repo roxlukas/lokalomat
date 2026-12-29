@@ -417,35 +417,6 @@ pub struct GalleryItem {
     pub params: serde_json::Value,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{model_id, split_model_id};
-
-    #[test]
-    fn model_ids_round_trip() {
-        let id = model_id("gemma4-e4b", "q4_k_m");
-        assert_eq!(
-            split_model_id(&id),
-            Some(("gemma4-e4b".into(), "q4_k_m".into()))
-        );
-        assert_eq!(split_model_id("no-variant"), None);
-        assert_eq!(split_model_id(":v"), None);
-        assert_eq!(split_model_id("m:"), None);
-    }
-
-    #[test]
-    fn info_from_an_older_computer_is_free() {
-        let info: super::Info =
-            serde_json::from_str(r#"{"computer_name":"PC","version":"1","modes":["chat"]}"#)
-                .unwrap();
-        assert!(!info.pro);
-        let pro: super::Info =
-            serde_json::from_str(r#"{"computer_name":"PC","version":"1","modes":[],"pro":true}"#)
-                .unwrap();
-        assert!(pro.pro);
-    }
-}
-
 /// `GET /v1/tools` (Pro, ADR 0051): one MCP tool of the computer the phone may offer to
 /// its models. Tools the computer blocks are left out. A free computer has no such route.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -482,4 +453,33 @@ pub struct ToolCallResult {
     pub text: String,
     #[serde(default)]
     pub is_error: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{model_id, split_model_id};
+
+    #[test]
+    fn model_ids_round_trip() {
+        let id = model_id("gemma4-e4b", "q4_k_m");
+        assert_eq!(
+            split_model_id(&id),
+            Some(("gemma4-e4b".into(), "q4_k_m".into()))
+        );
+        assert_eq!(split_model_id("no-variant"), None);
+        assert_eq!(split_model_id(":v"), None);
+        assert_eq!(split_model_id("m:"), None);
+    }
+
+    #[test]
+    fn info_from_an_older_computer_is_free() {
+        let info: super::Info =
+            serde_json::from_str(r#"{"computer_name":"PC","version":"1","modes":["chat"]}"#)
+                .unwrap();
+        assert!(!info.pro);
+        let pro: super::Info =
+            serde_json::from_str(r#"{"computer_name":"PC","version":"1","modes":[],"pro":true}"#)
+                .unwrap();
+        assert!(pro.pro);
+    }
 }
