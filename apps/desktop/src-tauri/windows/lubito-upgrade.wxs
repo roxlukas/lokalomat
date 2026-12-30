@@ -64,5 +64,17 @@
         <RegistryValue Root="HKCU" Key="Software\[Manufacturer]\[ProductName]" Name="Desktop Shortcut From Old" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
+
+    <!--
+      Programs connected through MCP (Claude Code...) start the bridge by its full
+      path, so a copy stays at the old Pro path. Permanent: later updates and the
+      removal of this product leave it. The path is relative to target/release/wix/x64.
+    -->
+    <DirectoryRef Id="LubitoOldProInstallDir">
+      <Component Id="LubitoOldProMcpBridge" Guid="739c0c70-5cea-4d1e-bcd4-e0bc9f226893" Win64="yes" Permanent="yes">
+        <Condition>LUBITO_OLD_PRO_FOUND</Condition>
+        <File Id="LubitoOldProMcpBridgeFile" Source="..\..\lokalomat-mcp.exe" Name="lokalomat-mcp.exe" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
   </Fragment>
 </Wix>

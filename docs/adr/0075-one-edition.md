@@ -30,7 +30,8 @@ paying customers. The product owner decided to publish everything under MIT, in 
      and other programs start the bridge by its full path.
    - MSI: `windows/lubito-upgrade.wxs` lists the upgrade code of the paid edition, so Windows
      Installer removes it. `latest.json` now has `windows-x86_64-msi`, so an app installed from
-     the MSI updates with the MSI and no second copy appears.
+     the MSI updates with the MSI and no second copy appears. It leaves the same copy of the
+     bridge at the old path (`Program Files\Lubito AI Studio Pro`).
    - `.deb`: `conflicts`/`replaces` name the packages of the paid edition. As before, `.deb`
      does not update itself.
    - AppImage: the updater replaces the file in place; the file keeps its old name.

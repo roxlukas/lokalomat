@@ -42,7 +42,8 @@
         "fragmentPaths": ["windows/lubito-upgrade.wxs"],
         "componentRefs": [
           "LubitoRemoveOldShortcuts",
-          "LubitoDesktopShortcutFromOld"
+          "LubitoDesktopShortcutFromOld",
+          "LubitoOldProMcpBridge"
         ]
       },
       "nsis": {
