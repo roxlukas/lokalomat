@@ -38,7 +38,7 @@
   let copied = $state(false);
   let html = $derived(message.role === 'assistant' && !message.artifacts?.length ? renderMarkdown(message.content) : '');
   let finished = $derived(isFinished(message));
-  /** Built-in tools show as pills (ADR 0071); the edition's slot shows the rest (MCP). */
+  /** Built-in tools show as pills (ADR 0071); the `tool-call` slot shows the rest (MCP). */
   let pills = $derived(message.tool_calls?.filter((c) => BUILTIN_TOOLS.has(c.function_name)) ?? []);
   let others = $derived(message.tool_calls?.filter((c) => !BUILTIN_TOOLS.has(c.function_name)) ?? []);
   let phase = $derived(messagePhase(message));

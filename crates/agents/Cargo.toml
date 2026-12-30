@@ -1,0 +1,25 @@
+[package]
+name = "lokalsi-agents"
+description = "Lubito AI Studio third-party agents: install, separate profiles, launch (M5c, ADR 0026)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lokalsi-core.workspace = true
+lokalsi-engines.workspace = true
+lokalsi-hwprobe.workspace = true
+rusqlite.workspace = true
+sysinfo.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+reqwest.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

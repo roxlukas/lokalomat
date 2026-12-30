@@ -7,7 +7,7 @@
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import ViewHost from '../lib/components/ViewHost.svelte';
-  import { registeredWorkshopModes } from '../lib/edition/registry';
+  import { registeredWorkshopModes } from '../lib/registry';
   import { visibleModes as menuModes } from '../lib/views';
   import { hasText, t } from '../lib/i18n/index.svelte';
   import { jobs } from '../lib/jobs.svelte';
@@ -31,7 +31,7 @@
    * The Workshop frame (ADR 0035): output area and command bar; the modes are
    * entries of the main menu (ADR 0064). What
    * each mode shows and does comes from its panel (`views/workshop/*Panel.svelte`),
-   * which the edition registered.
+   * which `features.ts` registered.
    */
   let streamEl: HTMLElement | undefined = $state();
 

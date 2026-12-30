@@ -24,8 +24,8 @@
             android:name=".MainActivity"
             android:exported="true" />
 
-        <!-- Launcher entries: purple by default, gold once the phone is paired
-             with Lokalomat Pro. Exactly one is enabled at a time; the app
+        <!-- Launcher entries: purple by default, the gold one is left
+             from the old paid edition (ADR 0075). Exactly one is enabled at a time; the app
              switches them (src/launcher.rs). -->
         <activity-alias
             android:name=".LauncherFree"

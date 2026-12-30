@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { registerView, registerWorkshopMode, resetRegistry } from './edition/registry';
+import { registerView, registerWorkshopMode, resetRegistry } from './registry';
 import { entryActive, menuEntries, visibleModes, type MenuEntry } from './views';
 
 const icon = (() => {}) as never;

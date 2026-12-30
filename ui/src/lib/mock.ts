@@ -3,7 +3,7 @@
  * can be designed without the Tauri shell. Never used inside the app.
  */
 import catalog from '../../../catalog/models.json';
-import { registeredMocks } from './edition/registry';
+import { registeredMocks } from './registry';
 import { readLocal, writeLocal } from './storage';
 import { AUTO_MODEL_PARAMS } from './ipc';
 import type {
@@ -155,13 +155,9 @@ function speedFor(fit: FitReport, modality: string): SpeedReport {
   };
 }
 
-/** Like the desktop app: the free edition offers only chat and decision models (ADR 0035). */
-const FREE_MODALITIES = ['llm', 'decision'];
-
 function models(): ModelView[] {
   const budget = hardware.budget!;
-  const free = registeredMocks().length === 0;
-  return catalog.models.filter((m) => !free || FREE_MODALITIES.includes(m.modality)).map((m) => ({
+  return catalog.models.map((m) => ({
     ...(m as unknown as Omit<ModelView, 'custom' | 'variants' | 'default_variant' | 'scores'>),
     custom: false,
     default_variant: null,
@@ -293,14 +289,12 @@ function mockPresets(): ParamPreset[] {
 }
 
 export async function mockCall(command: string, args?: Record<string, unknown>): Promise<unknown> {
-  // The edition's own commands (Pro) first.
+  // Commands of the media modes, MCP, agents and automations first.
   for (const handler of registeredMocks()) {
     const result = await handler(command, args);
     if (result !== UNSUPPORTED) return result;
   }
   switch (command) {
-    case 'get_edition':
-      return 'free';
     case 'get_hardware':
       await new Promise((r) => setTimeout(r, 600));
       return hardware;

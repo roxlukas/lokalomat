@@ -1,6 +1,6 @@
-//! Launcher icon that follows the edition of the paired computer: purple
-//! (`.LauncherFree`, the default) when no computer is paired or it runs the
-//! free Lokalomat, gold (`.LauncherPro`) once it runs Lokalomat Pro.
+//! The launcher icon: one, purple (`.LauncherFree`, the default). Phones that
+//! paired with the paid edition before 0.4 got a gold one (`.LauncherPro`); its
+//! alias stays in the manifest so those phones can switch back (ADR 0075).
 //!
 //! Both are `<activity-alias>` entries of `MainActivity` in
 //! `AndroidManifest.xml`; exactly one is enabled. Switching goes through
@@ -12,7 +12,7 @@
 const FREE: &str = "pl.aitransformation.lokalomat.LauncherFree";
 const PRO: &str = "pl.aitransformation.lokalomat.LauncherPro";
 
-/// `(alias to enable, alias to disable)` for the edition.
+/// `(alias to enable, alias to disable)` ; `pro` = the old gold icon.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn aliases(pro: bool) -> (&'static str, &'static str) {
     if pro { (PRO, FREE) } else { (FREE, PRO) }

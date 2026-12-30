@@ -97,7 +97,7 @@ pub async fn start_server(app: &AppHandle) {
     };
     let resolver = Arc::clone(&state.resolver) as Arc<dyn lokalsi_engines::modes::ModelResolver>;
     let backend = ModesServer::new(Arc::clone(&state.modes), resolver);
-    // The edition adds its own endpoints and MCP (Pro; ADR 0035).
+    // Media endpoints and MCP.
     let extension = state.ext.server_extension(app);
     match OpenAiServer::start(&config, backend, extension).await {
         Ok(s) => {

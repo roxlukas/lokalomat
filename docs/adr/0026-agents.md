@@ -80,7 +80,7 @@ The owner chose two things:
 agent and one task that needs a tool: "create hello.txt with the word Lokalomat". It is
 run non-interactively with the agent's `check` command, and passes when the file exists.
 
-NIAGARA (Windows 11, RTX 3090), Qwen3.5 9B Q6_K, context 32k:
+the main test PC (Windows 11, RTX 3090), Qwen3.5 9B Q6_K, context 32k:
 
 | Agent | Install | Task | Result |
 |---|---|---|---|
@@ -93,8 +93,8 @@ The first OpenCode run wrote `hello.txt` into the folder the test was started fr
 into its work folder. OpenCode (Bun) takes its folder from `PWD`, which a parent shell
 had set. Both the start script and `check` now set `PWD` to the work folder.
 
-srwpodbiurkiem2 (Windows 10, RTX 2070 8 GB), Qwen3.5 9B Q4_K_M, the binary built on
-NIAGARA:
+the RTX 2070 PC (Windows 10, RTX 2070 8 GB), Qwen3.5 9B Q4_K_M, the binary built on
+the main test PC:
 
 | Agent | Install | Task | Result |
 |---|---|---|---|
@@ -123,7 +123,7 @@ NUC (Ubuntu 24.04, no graphics card, Vulkan iGPU, ≈ 3 tok/s), Qwen3.5 4B Q4_K_
   computer without a graphics card. The "Agenci" tab warns about it there ("Bez karty
   graficznej agenci działają bardzo wolno").
 
-In the real app (NIAGARA, `npm run tauri dev`, driven through WebView2 CDP), the
+In the real app (the main test PC, `npm run tauri dev`, driven through WebView2 CDP), the
 "Agenci" tab showed the four cards, and "Zainstaluj" on Pi showed progress and then
 version 1.5.2.
 
@@ -144,7 +144,7 @@ its dependencies.
 
 Cline starts a **hub daemon** (`cline … --cline-hub-daemon`) that outlives the task and
 the window. It keeps files in its profile and install folders open, so "Usuń" could not
-delete them. Found after the test runs: hubs were left on NIAGARA and the NUC.
+delete them. Found after the test runs: hubs were left on the main test PC and the NUC.
 
 The catalogue now lists such helpers (`launch.background`):
 - **"Usuń"** stops every process whose program lies in the agent's install folder before

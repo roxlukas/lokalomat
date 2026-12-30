@@ -112,7 +112,7 @@
   }
 
   onMount(refresh);
-  // The computer's MCP tools (ADR 0051), when a Pro computer is paired and reachable.
+  // The computer's MCP tools (ADR 0051), when a computer is paired and reachable.
   onMount(() => {
     if (!phone.tools.length) void computerTools().then((tools) => (phone.tools = tools));
     // Pictures come from the paired computer too (ADR 0071); not paired or away: no button.
@@ -317,7 +317,7 @@
       };
       // A shared item's summary shows in the chat, never as a document (ADR 0054).
       const names = chooseTools(params, web, !!shared, phone.images && phone.imagesOn);
-      // The computer's MCP tools (Pro, ADR 0051) when the plug button is on; none with a JSON schema.
+      // The computer's MCP tools (ADR 0051) when the plug button is on; none with a JSON schema.
       const mcp = !shared && phone.toolsOn && !params.json_schema?.trim() ? await computerTools() : [];
       const { cancelled, stats } = await local.generate(
         text,

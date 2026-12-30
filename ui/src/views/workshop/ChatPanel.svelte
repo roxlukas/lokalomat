@@ -191,7 +191,7 @@
 {/snippet}
 
 {#snippet top()}
-  <!-- Pro adds the "tools on" chip here (MCP programs). -->
+  <!-- The "tools on" chip sits here (MCP programs). -->
   <SlotHost name="chat-bar" props={{ model: selected ?? options[0] }} />
   {#if options.length}
     <label class="model">

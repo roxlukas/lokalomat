@@ -6,13 +6,11 @@
   import CommandPalette from './lib/components/CommandPalette.svelte';
   import StatusBar from './lib/components/StatusBar.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
-  import ProBanner from './lib/components/ProBanner.svelte';
-  import { edition } from './lib/edition.svelte';
   import { updates } from './lib/updates.svelte';
   import { initJobs } from './lib/jobs.svelte';
   import ViewHost from './lib/components/ViewHost.svelte';
   import SlotHost from './lib/components/SlotHost.svelte';
-  import { blocked, findView, runStartups } from './lib/edition/registry';
+  import { blocked, findView, runStartups } from './lib/registry';
   import { initChat } from './lib/chat.svelte';
   import OnboardingWizard from './views/OnboardingWizard.svelte';
   import { initStores } from './lib/stores.svelte';
@@ -31,8 +29,7 @@
     initStores().catch((e) => logToApp('error', `cannot load application state: ${errorMessage(e)}`));
     initChat().catch((e) => logToApp('error', `cannot load chat state: ${errorMessage(e)}`));
     initJobs().catch((e) => logToApp('error', `cannot load jobs: ${errorMessage(e)}`));
-    void runStartups((e) => logToApp('error', `edition start-up failed: ${errorMessage(e)}`));
-    edition.load().catch((e) => logToApp('warn', `cannot read the edition: ${errorMessage(e)}`));
+    void runStartups((e) => logToApp('error', `start-up work failed: ${errorMessage(e)}`));
     updates.init().catch((e) => logToApp('warn', `cannot listen for updates: ${errorMessage(e)}`));
   });
 
@@ -58,7 +55,6 @@
 <div class="shell" inert={covered}>
   <Header onOpenPalette={() => (paletteOpen = true)} />
   <UpdateBanner />
-  <ProBanner />
   <div class="body">
     <Rail />
     <main id="main" class="main" tabindex="-1">

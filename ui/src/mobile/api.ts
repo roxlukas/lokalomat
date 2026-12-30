@@ -155,7 +155,7 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 export const api = {
   status: () => call<MobileStatus>('status'),
   deviceName: () => call<string | null>('device_name'),
-  /** Gold launcher icon when the paired computer runs Pro, purple otherwise (Android). */
+  /** `false` = the one launcher icon (Android); `true` was the gold one of the old Pro. */
   launcherIcon: (pro: boolean) => call<void>('launcher_icon', { pro }),
   pairBegin: (link: string, deviceName: string) =>
     call<{ code: string; computer_name: string }>('pair_begin', { link, deviceName }),
@@ -164,7 +164,7 @@ export const api = {
   computers: () => call<Computers>('computers'),
   computerSelect: (id: string) => call<MobileStatus>('computer_select', { id }),
   computerRemove: (id: string) => call<MobileStatus>('computer_remove', { id }),
-  info: () => call<{ computer_name: string; version: string; modes: string[]; expert?: boolean; pro?: boolean; free?: boolean }>('info'),
+  info: () => call<{ computer_name: string; version: string; modes: string[]; expert?: boolean; free?: boolean }>('info'),
   models: (mode: Mode) => call<ModelOption[]>('models', { mode }),
   chat: (messages: Turn[], model: string | null) => call<string>('chat', { messages, model }),
   transcribe: (audio: string, ext: string, language: string | null, model: string | null) =>

@@ -328,8 +328,8 @@ pub fn decoded_from_slots(slots: &Value) -> Option<u64> {
     })
 }
 
-/// More models, routes and MCP added to the local server (ADR 0035): the Pro
-/// edition brings images, speech, transcription, songs, pipelines and the MCP
+/// More models, routes and MCP added to the local server : the media
+/// extension brings images, speech, transcription, songs, pipelines and the MCP
 /// endpoint. Routes are mounted behind the same key check, rate limit and
 /// `no-store` header as the built-in ones.
 pub trait ServerExtension: Send + Sync + 'static {
@@ -376,7 +376,7 @@ pub struct Shared {
     pub http: reqwest::Client,
     log: Mutex<VecDeque<LogEntry>>,
     rate: Mutex<HashMap<String, (Instant, u32)>>,
-    /// More models, routes and MCP from the Pro edition (ADR 0035).
+    /// More models, routes and MCP from the media extension.
     pub(crate) extension: Option<Arc<dyn ServerExtension>>,
     /// Requests in flight, for the Serwer view (ADR 0058).
     activity: Arc<Activity>,
@@ -482,7 +482,7 @@ fn router(shared: Arc<Shared>) -> Router {
         .route("/systemone", post(systemone))
         .with_state(Arc::clone(&shared));
     let key_check = || middleware::from_fn_with_state(Arc::clone(&shared), require_key);
-    // Extra routes (the Pro edition) join before the key check, so they get the
+    // Extra routes (the media modes) join before the key check, so they get the
     // same key check, rate limit and `no-store` header.
     let (v1, root) = match &shared.extension {
         Some(ext) => (

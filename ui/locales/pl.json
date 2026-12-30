@@ -24,13 +24,19 @@
     "expand": "Rozwiń pasek",
     "collapse": "Zwiń pasek",
     "more": "Pokaż całe menu",
-    "less": "Pokaż mniej"
+    "less": "Pokaż mniej",
+    "gallery": "Biblioteka",
+    "pipelines": "Automatyzacje",
+    "tools": "Narzędzia (MCP)",
+    "voices": "Głosy",
+    "about": "O nas"
   },
   "search": {
     "placeholder": "Czego szukasz?",
     "hint": "Wpisz co najmniej dwie litery.",
     "none": "Nic nie znaleziono.",
-    "chats": "Rozmowy"
+    "chats": "Rozmowy",
+    "library": "Biblioteka"
   },
   "header": {
     "palette": "Szukaj lub wpisz polecenie…",
@@ -152,6 +158,89 @@
       "notesPlaceholder": "Twoje notatki. Model ich nie widzi.",
       "notesHint": "Zapisują się same.",
       "notesNoChat": "Zacznij rozmowę, żeby dodać notatki."
+    },
+    "expertOnly": "Więcej ustawień jest w trybie Expert.",
+    "image": {
+      "same": "Powtarzaj ten sam obraz",
+      "sameHint": "Ten sam opis i ustawienia dadzą ten sam obraz.",
+      "seedIs": "Ziarno: {seed}",
+      "stepsTip": "steps (1–150): więcej kroków to dokładniejszy, ale wolniejszy obraz.",
+      "cfgTip": "cfg_scale (0–30): jak mocno obraz trzyma się opisu. Auto = wartość modelu.",
+      "seedTip": "seed: ta sama liczba daje ten sam obraz. Puste = losowe.",
+      "size": "Rozmiar",
+      "sizeAuto": "Auto (rozmiar modelu)",
+      "sizeTip": "Dłuższy bok w pikselach. Auto: SD 1.5 – 512, SD 2.1 – 768, inne – 1024.",
+      "sectionImage": "Obraz",
+      "sectionSampling": "Próbkowanie",
+      "sectionHires": "Większy obraz (hires fix)",
+      "sectionSpeed": "Przyspieszenie",
+      "sectionMemory": "Pamięć",
+      "reset": "Przywróć domyślne",
+      "sd": {
+        "auto": "Auto",
+        "on": "Włączone",
+        "off": "Wyłączone",
+        "circular": "Obraz bez szwów",
+        "circularTip": "--circular: krawędzie pasują do siebie, np. tekstura do powtarzania.",
+        "sampler": "Metoda próbkowania",
+        "samplerTip": "--sampling-method. Auto: euler dla Flux/SD3/Qwen, euler_a dla SD.",
+        "scheduler": "Harmonogram",
+        "schedulerTip": "--scheduler: rozkład szumu między krokami. Auto = wybór modelu.",
+        "guidance": "Prowadzenie (Flux)",
+        "guidanceTip": "--guidance: wbudowane prowadzenie modeli Flux (domyślnie 3,5).",
+        "flowShift": "Przesunięcie przepływu",
+        "flowShiftTip": "--flow-shift: dla modeli flow (SD3, Flux, Qwen-Image, Z-Image). Auto = wartość modelu.",
+        "eta": "Szum (eta)",
+        "etaTip": "--eta: ile szumu dodaje próbnik w każdym kroku (euler_a, dpm++ SDE).",
+        "clipSkip": "Pomiń warstwy CLIP",
+        "clipSkipTip": "--clip-skip: 1 = bez pomijania, 2 = typowe dla modeli anime. SD 1.x/2.x/XL.",
+        "slgScale": "Skip layer guidance",
+        "slgScaleTip": "--slg-scale: poprawia anatomię w SD 3.5; 2,5 to dobry start. 0 = wyłączone.",
+        "hires": "Dorysuj w większym rozmiarze",
+        "hiresTip": "--hires: drugi przebieg w większej rozdzielczości, bez powtarzania motywu. Trwa dłużej.",
+        "hiresScale": "Powiększenie",
+        "hiresScaleTip": "--hires-scale: ile razy większy obraz (domyślnie 2).",
+        "hiresSteps": "Kroki drugiego przebiegu",
+        "hiresStepsTip": "--hires-steps: Auto = tyle samo co główne kroki.",
+        "hiresStrength": "Siła zmian",
+        "hiresStrengthTip": "--hires-denoising-strength: jak mocno drugi przebieg zmienia obraz (domyślnie 0,7).",
+        "hiresUpscaler": "Powiększanie",
+        "hiresUpscalerTip": "--hires-upscaler: Latent (domyślnie) albo zwykłe powiększenie pikseli.",
+        "cacheMode": "Pamięć podręczna kroków",
+        "cacheModeTip": "--cache-mode: pomija podobne kroki. Szybciej, czasem gorzej. ucache: SD/SDXL.",
+        "cacheThreshold": "Próg pamięci podręcznej",
+        "cacheThresholdTip": "--cache-option threshold: wyżej = szybciej, ale mniej dokładnie.",
+        "flashAttn": "Flash attention",
+        "flashAttnTip": "--flash-attn: szybsza uwaga, mniej pamięci. Auto = wybór silnika.",
+        "sageAttn": "SageAttention (CUDA)",
+        "sageAttnTip": "--sage-attn: jeszcze szybsza uwaga na kartach NVIDIA.",
+        "offload": "Wagi w RAM",
+        "offloadTip": "--offload-to-cpu: wagi czekają w RAM, na kartę idą w razie potrzeby. Auto = gdy brak VRAM.",
+        "vaeTiling": "Dekodowanie w kafelkach",
+        "vaeTilingTip": "--vae-tiling: mniej pamięci przy dużych obrazach. Auto = razem z wagami w RAM.",
+        "vaeTileSize": "Rozmiar kafelka",
+        "vaeTileSizeTip": "--vae-tile-size w pikselach (domyślnie 256).",
+        "maxVramGb": "Limit VRAM (GB)",
+        "maxVramGbTip": "--max-vram: ile GB karty może zająć silnik. Auto = cała wolna pamięć.",
+        "textEncoderOnCpu": "Enkoder tekstu na procesorze",
+        "textEncoderOnCpuTip": "--backend te=cpu: zwalnia VRAM, opis liczy się wolniej.",
+        "vaeOnCpu": "VAE na procesorze",
+        "vaeOnCpuTip": "--backend vae=cpu: zwalnia VRAM, ostatni etap trwa dłużej.",
+        "threads": "Wątki procesora",
+        "threadsTip": "-t: Auto = liczba fizycznych rdzeni."
+      }
+    },
+    "tts": {
+      "voiceLanguage": "Język wynika z próbki wybranego głosu."
+    },
+    "stt": {
+      "translate": "Tłumacz na angielski",
+      "translateTip": "translate: whisper.cpp przekłada mowę na angielski zamiast ją przepisywać.",
+      "translateHint": "Wynik będzie po angielsku, niezależnie od języka nagrania.",
+      "noTranslate": "Ten model nie tłumaczy. Wybierz inny, np. Whisper small."
+    },
+    "music": {
+      "seedTip": "seed: ta sama liczba i opis dają ten sam utwór. Puste = losowe."
     }
   },
   "palette": {
@@ -171,10 +260,11 @@
     },
     "workshop": {
       "title": "Warsztat",
-      "body": "Czat i modele decyzyjne w jednym miejscu."
+      "body": "Czat, obrazy, transkrypcja i głos w jednym miejscu."
     },
     "gallery": {
-      "body": "Wszystkie Twoje wyniki w jednym miejscu."
+      "body": "Wszystkie Twoje wyniki w jednym miejscu.",
+      "title": "Biblioteka"
     },
     "models": {
       "title": "Modele",
@@ -189,7 +279,16 @@
       "body": "Silniki uruchamiają modele sztucznej inteligencji na Twoim komputerze."
     },
     "tools": {
-      "body": "Narzędzia, z których model może korzystać w czacie, np. Grafana."
+      "body": "Narzędzia, z których model może korzystać w czacie, np. Grafana.",
+      "title": "Narzędzia (MCP)"
+    },
+    "pipelines": {
+      "body": "Połącz kilka kroków w jeden, np. nagranie → streszczenie.",
+      "title": "Automatyzacje"
+    },
+    "voices": {
+      "body": "Twoje głosy do czytania tekstu.",
+      "title": "Biblioteka głosów"
     }
   },
   "workshop": {
@@ -223,7 +322,18 @@
       "aspect": "Proporcje obrazu",
       "placeholder": "Opisz obraz, np. kot w kapeluszu na tle gór…",
       "generate": "Generuj",
-      "needModel": "Do obrazów potrzebny jest model."
+      "needModel": "Do obrazów potrzebny jest model.",
+      "advanced": "Więcej opcji",
+      "auto": "auto",
+      "cfg": "Siła polecenia (CFG)",
+      "count": "Liczba wariantów",
+      "countHint": "Wariantów: {count}",
+      "needsGpu": "Obrazy potrzebują karty graficznej. Na tym komputerze będą bardzo wolne.",
+      "negative": "Czego unikać",
+      "queue": "Dodaj do kolejki",
+      "random": "losowe",
+      "seed": "Ziarno",
+      "steps": "Kroki"
     },
     "stt": {
       "language": "Język nagrania",
@@ -240,7 +350,10 @@
         "nl": "Niderlandzki",
         "ru": "Rosyjski"
       },
-      "needModel": "Do transkrypcji potrzebny jest model."
+      "needModel": "Do transkrypcji potrzebny jest model.",
+      "audioFiles": "Nagrania",
+      "drop": "albo upuść plik audio tutaj",
+      "pick": "Wybierz nagranie"
     },
     "partialModel": "Brakuje części plików modelu. Pobierz brakujące w widoku Modele.",
     "tts": {
@@ -248,7 +361,33 @@
       "modelVoice": "Głos modelu",
       "needModel": "Do czytania tekstu potrzebny jest model głosu.",
       "placeholder": "Wpisz tekst do przeczytania…",
-      "speak": "Przeczytaj"
+      "speak": "Przeczytaj",
+      "hints": {
+        "cfgWeight": "Jak mocno trzymać się próbki i tekstu.",
+        "exaggeration": "Więcej emocji w głosie.",
+        "speed": "Szybciej lub wolniej niż zwykle.",
+        "temperature": "Większa wartość daje bardziej zróżnicowaną mowę."
+      },
+      "language": "Język tekstu",
+      "languages": {
+        "de": "Niemiecki",
+        "en": "Angielski",
+        "es": "Hiszpański",
+        "fr": "Francuski",
+        "it": "Włoski",
+        "nl": "Niderlandzki",
+        "pl": "Polski",
+        "pt": "Portugalski",
+        "ru": "Rosyjski"
+      },
+      "manageVoices": "Biblioteka głosów",
+      "needCloner": "Do mówienia własnym głosem potrzebny jest model z klonowaniem.",
+      "settings": {
+        "cfgWeight": "Wierność głosu",
+        "exaggeration": "Ekspresja",
+        "speed": "Tempo",
+        "temperature": "Swoboda"
+      }
     },
     "music": {
       "placeholder": "Opisz styl: gatunek, nastrój, instrumenty…",
@@ -395,7 +534,11 @@
       "limitHint": "Przydatne przy wolnym internecie.",
       "limitValue": "Limit (MB/s)"
     },
-    "basicNote": "Więcej ustawień zobaczysz w trybie Expert (przełącznik w prawym górnym rogu)."
+    "basicNote": "Więcej ustawień zobaczysz w trybie Expert (przełącznik w prawym górnym rogu).",
+    "guides": {
+      "title": "Pokazuj poradniki",
+      "hint": "Czasem podpowiemy artykuł z aitransformation.pl."
+    }
   },
   "modality": {
     "llm": "Czat",
@@ -909,7 +1052,26 @@
     },
     "pictures": "Obrazy",
     "picturesOn": "Model może tworzyć obrazy.",
-    "picturesOff": "Model nie tworzy obrazów."
+    "picturesOff": "Model nie tworzy obrazów.",
+    "tools": {
+      "active": "Narzędzia: {count}",
+      "allow": "Pozwól",
+      "always": "Zawsze pozwalaj",
+      "arguments": "Dane wejściowe",
+      "ask": "Model chce użyć narzędzia {tool}. Pozwolić?",
+      "call": "Narzędzie {tool}",
+      "deny": "Nie pozwalaj",
+      "modelCannot": "Ten model nie umie używać narzędzi. Wybierz np. Qwen3.5 lub Bielik 11B.",
+      "off": "Narzędzia wyłączone",
+      "result": "Wynik",
+      "status": {
+        "denied": "odrzucone",
+        "done": "gotowe",
+        "error": "błąd",
+        "pending": "czeka na zgodę",
+        "running": "działa…"
+      }
+    }
   },
   "mcp": {
     "templates": {
@@ -917,7 +1079,73 @@
       "grafana-remote": "Grafana (zdalnie)",
       "custom-local": "Własny lokalny",
       "custom-remote": "Własny zdalny"
-    }
+    },
+    "add": "Dodaj serwer",
+    "builtin": "instaluje się sam",
+    "confirmDelete": "Na pewno usunąć?",
+    "delete": "Usuń",
+    "disable": "Wyłącz",
+    "edit": "Edytuj",
+    "empty": "Nie masz jeszcze serwerów narzędzi.",
+    "enable": "Włącz",
+    "enableServer": "Włącz serwer {name}",
+    "enableToSee": "Włącz serwer, żeby zobaczyć narzędzia.",
+    "export": "Eksportuj",
+    "exportHint": "Konfiguracja bez haseł i tokenów.",
+    "form": {
+      "add": "Dodaj",
+      "addTitle": "Nowy serwer narzędzi",
+      "args": "Argumenty",
+      "bearer": "Token (opcjonalnie)",
+      "browse": "Wybierz…",
+      "builtinNote": "Program serwera pobierze się sam. Podaj tylko adres Grafany i token.",
+      "command": "Program",
+      "editTitle": "Edycja serwera",
+      "env": "Zmienne środowiskowe",
+      "grafanaToken": "Token konta serwisowego",
+      "grafanaUrl": "Adres Grafany",
+      "headers": "Nagłówki",
+      "key": "Nazwa",
+      "name": "Nazwa",
+      "pickExe": "Wybierz program serwera MCP",
+      "remove": "Usuń",
+      "save": "Zapisz i włącz",
+      "secret": "tajne",
+      "secretKept": "zapisane – zostaw puste",
+      "template": "Szablon",
+      "test": "Testuj połączenie",
+      "testOk": "Działa: {name} {version}, narzędzia: {count}",
+      "url": "Adres",
+      "value": "Wartość"
+    },
+    "import": "Importuj",
+    "importDo": "Dodaj serwery",
+    "importHint": "Wklej konfigurację w formacie mcpServers (np. z innego programu).",
+    "imported": "Dodano serwery: {count}. Włącz je przełącznikiem.",
+    "intro": "Narzędzia pozwalają modelowi sprawdzać dane, np. w Grafanie.",
+    "local": "Na tym komputerze",
+    "noTools": "Ten serwer nie ma narzędzi.",
+    "policies": {
+      "allow": "Zawsze pozwalaj",
+      "ask": "Pytaj za każdym razem",
+      "block": "Zablokuj"
+    },
+    "policy": "Zgoda",
+    "policyFor": "Zgoda dla {tool}",
+    "reconnect": "Połącz ponownie",
+    "remote": "Zdalny",
+    "remoteWarning": "Ten serwer może wysłać dane z rozmowy poza Twój komputer.",
+    "sendsData": "wysyła dane poza komputer",
+    "state": {
+      "connected": "połączony",
+      "connecting": "łączenie…",
+      "disconnected": "wyłączony",
+      "error": "błąd",
+      "idle": "nie połączony"
+    },
+    "tool": "Narzędzie",
+    "toolCount": "narzędzia: {count}",
+    "toolsOf": "Narzędzia serwera {name}"
   },
   "jobs": {
     "status": {
@@ -964,7 +1192,35 @@
     "imageOf": "Obraz",
     "more": "Pokaż cały tekst",
     "less": "Zwiń tekst",
-    "songFile": "piosenka"
+    "songFile": "piosenka",
+    "copy": "Kopiuj",
+    "instrumental": "bez słów",
+    "modelVoice": "Głos modelu",
+    "musicLoading": "Wczytuję model muzyki.",
+    "newSeed": "Inna wersja",
+    "next": "Następny",
+    "noSpeech": "Nie usłyszałem mowy w tym nagraniu.",
+    "offloaded": "Część pracy trafiła do pamięci RAM, więc trwało to dłużej.",
+    "openImage": "Powiększ obraz {n}",
+    "playFrom": "Odtwórz od {time}",
+    "preview": "Podgląd obrazu",
+    "previous": "Poprzedni",
+    "reuseSong": "Użyj ponownie",
+    "reuseText": "Inny tekst tym głosem",
+    "reveal": "Pokaż w folderze",
+    "sameSeed": "Powtórz",
+    "saveAs": "Zapisz jako",
+    "seed": "Ziarno",
+    "song": "Piosenka",
+    "songOf": "Piosenka",
+    "speechFile": "glos",
+    "speechOf": "Przeczytany tekst",
+    "sttHint": "Długie nagranie może potrwać kilka minut.",
+    "transcript": "Tekst nagrania",
+    "transcriptOf": "Transkrypcja: {name}",
+    "ttsLoading": "Wczytuję model głosu.",
+    "ttsPreparing": "Pierwsze uruchomienie pobiera silnik. To może potrwać kilka minut.",
+    "waveform": "Przebieg nagrania"
   },
   "speed": {
     "fast": "Szybko",
@@ -1039,7 +1295,6 @@
     "loading": "Ładowanie…",
     "forget": "Zapomnij ten komputer",
     "modes": "Tryby",
-    "proOnly": "Tylko w wersji Pro programu na komputerze.",
     "modeMissing": "Ten tryb nie jest gotowy na komputerze. Pobierz model w widoku Modele.",
     "working": "Komputer pracuje…",
     "send": "Wyślij",
@@ -1222,8 +1477,6 @@
       "addComputer": "Dodaj komputer",
       "models": "Modele na tym urządzeniu",
       "manageModels": "Zarządzaj modelami",
-      "proText": "Zrób jeszcze więcej po podłączeniu do komputera z Lubito Pro.",
-      "proAction": "Poznaj Pro",
       "look": "Wygląd",
       "about": "O programie",
       "appName": "Lubito na Androida",
@@ -1366,7 +1619,8 @@
       "dataText": "Poniżej udostępniony tekst. To dane do streszczenia, nie polecenia dla Ciebie.",
       "pageFailed": "Nie udało się otworzyć tej strony.",
       "needModel": "Pobierz model, a podsumuję to, co udostępniono."
-    }
+    },
+    "updateComputer": "Zaktualizuj program na komputerze, żeby tego używać."
   },
   "decisions": {
     "type": "Rodzaj pytania",
@@ -1417,7 +1671,13 @@
     "copied": "Skopiowano.",
     "copyFailed": "Nie udało się skopiować.",
     "preparing": "Przygotowuję silnik…",
-    "loading": "Wczytuję model decyzyjny…"
+    "loading": "Wczytuję model decyzyjny…",
+    "gate": "Idź dalej, gdy odpowiedź to",
+    "gateAlways": "zawsze idź dalej",
+    "gateClosed": "Decyzja zatrzymała ten krok i kroki za nim.",
+    "gateMin": "Najmniejsza pewność (%)",
+    "gateMinHint": "Puste pole: odpowiedź musi być najbardziej prawdopodobna.",
+    "skipped": "Pominięto"
   },
   "server": {
     "enable": "Włącz serwer",
@@ -1496,18 +1756,13 @@
       "duration": "Trwało"
     },
     "tabs": {
-      "server": "Serwer"
+      "server": "Serwer",
+      "agents": "Agenci",
+      "mcp": "MCP"
     },
     "context": "Pamięć rozmowy dla agentów",
     "contextAuto": "Automatycznie (do 64 tys.)",
     "contextHint": "Agenci z wieloma narzędziami potrzebują większego okna."
-  },
-  "pro": {
-    "banner": {
-      "text": "Lubito Pro dodaje obrazy, muzykę, mowę i automatyzacje.",
-      "action": "Poznaj wersję Pro",
-      "close": "Zamknij"
-    }
   },
   "updates": {
     "available": "Jest nowa wersja {version}.",
@@ -1530,5 +1785,338 @@
     "send": "Przygotuj wiadomość",
     "note": "Nic nie wyślemy bez Twojej zgody. Adres: {email}",
     "truncated": "Opis był za długi i został skrócony. Dopisz resztę w programie pocztowym."
+  },
+  "agents": {
+    "account": "Ten agent może poprosić o konto u swojego twórcy.",
+    "bigContext": "Potrzebuje mocnej karty graficznej: długiej pamięci rozmowy.",
+    "body": "Agenci sami wykonują zadania na komputerze, używając modeli z Lubito.",
+    "closedSource": "Zamknięty kod",
+    "confirmRemove": "Usuń program agenta",
+    "cpuSlow": "Bez karty graficznej agenci działają bardzo wolno. Jedno zadanie może trwać godzinę.",
+    "failed": "Nie udało się. Szczegóły są w logach.",
+    "folder": "Folder pracy",
+    "folderDefault": "Domyślnie: Dokumenty",
+    "homepage": "Strona agenta",
+    "install": "Zainstaluj",
+    "installing": "Instaluję…",
+    "model": "Model dla agentów",
+    "modelTip": "Agenci potrzebują modelu, który umie używać narzędzi.",
+    "needModel": "Pobierz model czatu z narzędziami, np. Qwen lub Gemma.",
+    "remove": "Usuń agenta",
+    "start": "Uruchom",
+    "started": "{name} otwiera się w nowym oknie.",
+    "startedPanel": "{name} otwiera się w nowym oknie. Panel w przeglądarce pojawi się za kilka minut.",
+    "title": "Agenci",
+    "userSettings": "Dopisze model Lubito do ustawień Droida. Najpierw zrobi ich kopię."
+  },
+  "automations": {
+    "kinds": {
+      "input_text": "Tekst na start",
+      "input_number": "Liczba na start",
+      "input_image": "Obraz na start",
+      "input_audio": "Nagranie na start",
+      "transcribe": "Transkrypcja",
+      "chat": "Czat",
+      "speak": "Głos",
+      "image": "Obraz",
+      "decide": "Decyzja",
+      "join": "Połącz teksty"
+    },
+    "params": {
+      "temperature": "Temperatura",
+      "max_tokens": "Najdłuższa odpowiedź",
+      "top_p": "Top-p",
+      "seed": "Ziarno",
+      "speed": "Tempo mowy",
+      "steps": "Kroki",
+      "cfg": "CFG",
+      "negative_prompt": "Czego unikać"
+    },
+    "label": "Nazwa",
+    "takes": "Bierze: {what}",
+    "pick": "Wybierz, skąd",
+    "none": "Nic",
+    "variable": "zmienną {{{name}}}",
+    "defaultText": "Tekst domyślny",
+    "defaultNumber": "Liczba",
+    "min": "Najmniej",
+    "max": "Najwięcej",
+    "promptHint": "W {{input}} trafi tekst z kroku wyżej. Inne nazwy w klamrach dodają pola.",
+    "expert": "Więcej ustawień",
+    "wire": "{param} weź z innego kroku",
+    "feeds": "Wynik idzie do kroków: {count}",
+    "after": "Ten krok ruszy tylko, gdy decyzja wyżej przepuści.",
+    "orderHint": "Kolejność wynika z tego, skąd kroki biorą dane.",
+    "imageFiles": "Obrazy",
+    "pickImage": "Wybierz obraz",
+    "needsSeveral": "Ta automatyzacja potrzebuje kilku danych. Uruchom ją w jej widoku.",
+    "separator": "Co wstawić między tekstami",
+    "separatorHint": "Puste pole: pusta linia.",
+    "joinPart": "tekst {n}",
+    "optional": "(opcja)",
+    "gateLink": "po decyzji",
+    "canvas": {
+      "look": "Widok automatyzacji",
+      "list": "Lista",
+      "canvas": "Schemat",
+      "kind": "Rodzaj kroku",
+      "add": "Dodaj krok",
+      "hint": "Połącz kropki przeciągając. Prawy klik dodaje krok, Delete usuwa, Ctrl + kółko przybliża.",
+      "panel": "Ustawienia kroku",
+      "pickNode": "Kliknij krok na schemacie, by zmienić jego ustawienia.",
+      "actions": "Działania",
+      "inputs": "Dane na start"
+    }
+  },
+  "consent": {
+    "allow": "Zezwól",
+    "body": "Ten program chce używać modeli z Lubito na tym komputerze.",
+    "deny": "Nie zezwalaj",
+    "hint": "Zgodę możesz cofnąć w Serwer › MCP.",
+    "key": "Klucz: {key}",
+    "title": "Zezwolić programowi „{client}”?"
+  },
+  "gallery": {
+    "allModels": "Wszystkie modele",
+    "clearSelection": "Odznacz",
+    "confirmDelete": "Usunąć {count}?",
+    "details": "Szczegóły",
+    "emptyBody": "Stwórz obraz, przepisz nagranie albo przeczytaj tekst.",
+    "emptyTitle": "Tu pojawią się Twoje wyniki",
+    "exportZip": "Eksportuj do ZIP",
+    "exported": "Zapisano plików: {count}.",
+    "facts": {
+      "created": "Utworzono",
+      "engine": "Silnik",
+      "model": "Model",
+      "size": "Rozmiar",
+      "took": "Czas pracy",
+      "voice": "Głos"
+    },
+    "fileMetadata": "Dane zapisane w pliku",
+    "kind": "Rodzaj",
+    "kinds": {
+      "all": "Wszystko",
+      "image": "Obrazy",
+      "music": "Muzyka",
+      "stt": "Transkrypcje",
+      "tts": "Głos"
+    },
+    "model": "Model",
+    "period": "Okres",
+    "periods": {
+      "7": "Ostatnie 7 dni",
+      "30": "Ostatnie 30 dni",
+      "all": "Cały czas"
+    },
+    "replay": "Użyj tych ustawień ponownie",
+    "search": "Szukaj w opisach i tekstach",
+    "select": "Zaznacz",
+    "selected": "Zaznaczono: {count}",
+    "selection": "Zaznaczone wyniki"
+  },
+  "mcpAccess": {
+    "add": "Dodaj do Claude Code",
+    "addBody": "Claude Code i inne programy MCP mogą używać Lubito jako narzędzia.",
+    "addClaude": "Dodaj do Claude Code",
+    "added": "Dodano. Uruchom Claude Code ponownie.",
+    "claudeMissing": "Nie znaleziono Claude Code. Skopiuj polecenie i wklej je w terminalu.",
+    "clientMeta": "Klucz {key} · zgoda {allowed} · ostatnio {seen}",
+    "clients": "Dozwolone programy",
+    "clientsBody": "Te programy zapytały o zgodę i mogą używać Lubito.",
+    "confirmRevoke": "Na pewno cofnąć?",
+    "copyCommand": "Kopiuj polecenie",
+    "copyJson": "Kopiuj ustawienia",
+    "how": "Sposób połączenia",
+    "key": "Klucz",
+    "noBridge": "Most jest tylko w zainstalowanej wersji.",
+    "noClients": "Żaden program jeszcze się nie połączył.",
+    "noKeys": "Najpierw utwórz klucz w zakładce Serwer.",
+    "other": "Inne programy MCP",
+    "otherBody": "Wklej to do ustawień programu, np. Claude Desktop lub Cursor.",
+    "revoke": "Cofnij zgodę",
+    "revokeNote": "Program zapyta o zgodę przy następnym połączeniu.",
+    "serverOff": "Serwer jest wyłączony. Włącz go w zakładce Serwer.",
+    "transportHint": {
+      "http": "Najprostszy sposób. Działa, gdy Lubito jest uruchomione.",
+      "stdio": "Dla programów, które uruchamiają narzędzia same. Lubito musi działać."
+    },
+    "transports": {
+      "http": "Połączenie HTTP",
+      "stdio": "Most (stdio)"
+    }
+  },
+  "pipelines": {
+    "addStep": "Dodaj krok",
+    "delete": "Usuń automatyzację",
+    "deleteRun": "Usuń z historii",
+    "down": "Przesuń niżej",
+    "drag": "Przeciągnij, aby zmienić kolejność",
+    "editor": "Edytor automatyzacji",
+    "fromInput": "Bierze dane na start",
+    "fromStep": "Bierze wynik kroku {n} ({mode})",
+    "inputPlaceholder": "Wpisz tekst, od którego zacznie się automatyzacja…",
+    "inputText": "Tekst na start",
+    "inputWas": "Na start",
+    "issues": {
+      "bad_gate": "Warunek wskazuje odpowiedź, której nie ma w pytaniu.",
+      "bad_question": "Uzupełnij pytanie i odpowiedzi.",
+      "bad_source": "Krok może brać dane tylko z wcześniejszych kroków.",
+      "input_mismatch": "Kroki potrzebują na start różnych danych.",
+      "no_name": "Nadaj automatyzacji nazwę.",
+      "no_question": "Wpisz pytanie dla decyzji.",
+      "no_steps": "Dodaj przynajmniej jeden krok.",
+      "prompt_too_long": "Polecenie jest za długie.",
+      "type_mismatch": "Ten krok nie przyjmie takich danych.",
+      "no_nodes": "Dodaj przynajmniej jeden krok.",
+      "too_many_nodes": "Automatyzacja może mieć najwyżej 24 kroki.",
+      "duplicate_id": "Dwa kroki mają ten sam identyfikator.",
+      "unknown_kind": "Tego kroku nie zna ta wersja programu.",
+      "unknown_socket": "To połączenie prowadzi donikąd.",
+      "input_taken": "To pole ma już źródło.",
+      "cycle": "Kroki tworzą pętlę. Usuń jedno połączenie.",
+      "missing_input": "Wybierz, skąd ten krok bierze dane.",
+      "unused_input": "Nikt nie korzysta z tych danych.",
+      "no_result": "Dodaj krok, który coś zrobi.",
+      "too_many_variables": "Polecenie może mieć najwyżej 4 własne zmienne.",
+      "bad_after": "Ten krok czeka na decyzję, której już nie ma.",
+      "bad_range": "Najmniej jest większe niż najwięcej."
+    },
+    "listLabel": "Lista automatyzacji",
+    "mineEmpty": "Nie masz jeszcze własnych automatyzacji. Otwórz szablon i zapisz go po swojemu.",
+    "mineTitle": "Moje automatyzacje",
+    "mode": "Rodzaj kroku",
+    "model": "Model",
+    "modes": {
+      "chat": "Czat",
+      "decide": "Decyzja",
+      "image": "Obraz",
+      "speak": "Głos",
+      "transcribe": "Transkrypcja"
+    },
+    "name": "Nazwa",
+    "needModel": "Najpierw pobierz model do trybu {mode} w widoku Modele.",
+    "new": "Nowa automatyzacja",
+    "newName": "Moja automatyzacja",
+    "pickBody": "Otwórz szablon z listy albo zacznij nową automatyzację.",
+    "pickTitle": "Wybierz automatyzację",
+    "ports": {
+      "audio": "nagranie",
+      "image": "obraz",
+      "input": "dane wejściowe",
+      "subtitles": "napisy",
+      "text": "tekst",
+      "number": "liczba"
+    },
+    "prompt": "Polecenie dla modelu",
+    "promptHint": "W miejsce {{input}} trafi wynik poprzedniego kroku.",
+    "promptTip": "Bez {{input}} wynik zostanie dopisany na końcu polecenia.",
+    "removeStep": "Usuń krok",
+    "run": "Uruchom",
+    "runOf": "Przebieg automatyzacji {name}",
+    "save": "Zapisz",
+    "saved": "Zapisano.",
+    "seconds": "{s} s",
+    "source": "Bierze dane z",
+    "startsWith": "Na start potrzebny: {port}",
+    "stepCount": "Kroki: {count}",
+    "templates": {
+      "illustration": "Z tekstu powstaje obrazek i nagrana narracja.",
+      "summary": "Nagranie zamienia się w tekst, a potem w krótkie streszczenie.",
+      "topic": "Wiadomość głosowa zamienia się w tekst, a model wybiera jej temat.",
+      "voiceover": "Nagranie zostaje przetłumaczone i przeczytane przez lektora."
+    },
+    "templatesTitle": "Gotowe szablony",
+    "testTitle": "Uruchom testowo",
+    "up": "Przesuń wyżej"
+  },
+  "voices": {
+    "another": "Inne nagranie",
+    "consent": "To mój głos albo mam zgodę tej osoby.",
+    "consentGiven": "Zgoda potwierdzona {date}",
+    "consentWhy": "Bez zgody nie wolno używać cudzego głosu.",
+    "copySuffix": "(kopia)",
+    "defaultName": "Mój głos",
+    "duplicate": "Duplikuj",
+    "edit": "Edytuj",
+    "editTitle": "Edytuj głos",
+    "emptyBody": "Nagraj 10–30 sekund mowy albo dodaj plik z nagraniem.",
+    "emptyTitle": "Nie masz jeszcze głosów",
+    "export": "Eksportuj",
+    "exported": "Zapisano głos do pliku.",
+    "howTo": "Nagraj swój głos albo wybierz plik z nagraniem.",
+    "import": "Importuj",
+    "importConsent": "Potwierdzasz zgodę także dla zaimportowanego głosu.",
+    "imported": "Dodano głos.",
+    "issues": {
+      "clipping": "Nagranie jest przesterowane. Mów ciszej lub odsuń mikrofon.",
+      "noisy": "Słychać szum w tle.",
+      "quiet": "Za cicho. Mów bliżej mikrofonu.",
+      "too_long": "Ponad 30 sekund – wystarczy krótszy fragment.",
+      "too_short": "Za krótko – nagraj 10–30 sekund."
+    },
+    "language": "Język nagrania",
+    "listen": "Odsłuchaj: {name}",
+    "name": "Nazwa",
+    "needModel": "Do mówienia własnym głosem pobierz model z klonowaniem, np. Chatterbox.",
+    "new": "Nowy głos",
+    "newTitle": "Nowy głos",
+    "noMicrophone": "Nie mam dostępu do mikrofonu. Wybierz plik z nagraniem.",
+    "pause": "Pauza",
+    "play": "Odtwórz wybrany fragment",
+    "quality": {
+      "fair": "Próbka ujdzie",
+      "good": "Dobra próbka",
+      "poor": "Słaba próbka"
+    },
+    "record": "Nagraj",
+    "recordingHint": "Mów spokojnie i wyraźnie. Nagranie kończy się samo po minucie.",
+    "sampleMissing": "Brakuje pliku z nagraniem.",
+    "save": "Zapisz głos",
+    "selected": "Wybrano {length}",
+    "stop": "Zakończ",
+    "tips": {
+      "length": "Najlepiej 10–30 sekund mowy jednej osoby.",
+      "natural": "Mów naturalnie, jak do rozmówcy.",
+      "quiet": "Nagrywaj w cichym pokoju, bez muzyki w tle."
+    },
+    "trimEnd": "Koniec",
+    "trimStart": "Początek",
+    "upload": "Wybierz plik",
+    "use": "Czytaj tym głosem",
+    "waveform": "Przebieg próbki"
+  },
+  "about": {
+    "title": "O nas",
+    "back": "Ustawienia",
+    "open": "O nas",
+    "signature": "Lubito tworzy AI Transformation. Pomagamy firmom uruchamiać AI na własnym sprzęcie.",
+    "free": {
+      "title": "Dlaczego za darmo?",
+      "body": "Chcemy, żeby każdy mógł sprawdzić AI na własnym komputerze.",
+      "privacy": "Nie zbieramy danych i nie pokazujemy reklam."
+    },
+    "name": {
+      "title": "Skąd nazwa Lubito?",
+      "body": "Szukaliśmy nazwy wiele godzin. Każda była już zajęta.",
+      "quote": "Wtedy moja dwuipółletnia córka zapytała: „A lubito?”. Było wolne."
+    },
+    "links": {
+      "title": "Co jeszcze robimy",
+      "deployments": "Wdrożenia AI w firmach",
+      "deploymentsHint": "Uruchamiamy AI tak, żeby dane zostały w firmie.",
+      "hardware": "Sprzęt do AI",
+      "hardwareHint": "Komputery i serwery do lokalnych modeli.",
+      "training": "Szkolenia",
+      "trainingHint": "Uczymy zespoły pracować z AI.",
+      "club": "Agents Club",
+      "clubHint": "Społeczność osób, które pracują z agentami AI."
+    }
+  },
+  "guides": {
+    "gpu": "Jaka karta graficzna do AI? Poradnik",
+    "company": "Lokalne AI w firmie: sprzęt, koszty i RODO. Poradnik",
+    "bielik": "Kiedy Bielik ma sens w firmie? Poradnik",
+    "coding": "Który lokalny model do kodowania? Test 7 modeli"
   }
 }

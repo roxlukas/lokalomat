@@ -6,14 +6,14 @@
   import { router } from '../router.svelte';
   import { rail } from '../rail.svelte';
   import { entryActive, menuEntries, visibleModes, visibleViews, type MenuEntry } from '../views';
-  import { findView } from '../edition/registry';
+  import { findView } from '../registry';
   import ViewHost from './ViewHost.svelte';
   import { settings } from '../settings.svelte';
   import { openMode, workshop } from '../workshop.svelte';
   import SessionDrawer from './SessionDrawer.svelte';
 
   let expanded = $derived(rail.expanded);
-  /** A view with its own list (Pro automations) shows it here instead of the chats. */
+  /** A view with its own list (the automations) shows it here instead of the chats. */
   let panel = $derived(findView(router.current)?.rail);
   let nav: HTMLElement | undefined = $state();
   let menu: HTMLElement | undefined = $state();

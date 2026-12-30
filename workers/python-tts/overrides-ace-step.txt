@@ -1,0 +1,26 @@
+# ACE-Step 1.5 (ADR 0022): PyTorch as upstream pins it, without the `+cu128`
+# local version so that `--torch-backend` picks the CUDA or CPU build.
+torch==2.7.1 ; sys_platform == 'win32'
+torch==2.10.0 ; sys_platform == 'linux'
+torch>=2.9.1 ; sys_platform == 'darwin'
+torchaudio==2.7.1 ; sys_platform == 'win32'
+torchaudio==2.10.0 ; sys_platform == 'linux'
+torchaudio>=2.9.1 ; sys_platform == 'darwin'
+torchvision==0.22.1 ; sys_platform == 'win32'
+torchvision==0.25.0 ; sys_platform == 'linux'
+torchvision ; sys_platform == 'darwin'
+# Not used for generating songs (web UI, training, model hub, vLLM): an
+# override with a marker that is never true removes the package.
+gradio ; python_version < '0'
+lightning ; python_version < '0'
+tensorboard ; python_version < '0'
+peft ; python_version < '0'
+lycoris-lora ; python_version < '0'
+modelscope ; python_version < '0'
+nano-vllm ; python_version < '0'
+matplotlib ; python_version < '0'
+typer-slim ; python_version < '0'
+torchcodec ; python_version < '0'
+# torchao (only for INT8 quantization, which the worker does not use) has no
+# CUDA wheel for Windows on the PyTorch index.
+torchao>=0.16.0,<0.17.0 ; sys_platform != 'win32'

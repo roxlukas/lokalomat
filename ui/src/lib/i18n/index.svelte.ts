@@ -7,20 +7,6 @@ export type Locale = (typeof LOCALES)[number];
 
 const dictionaries: Record<Locale, Dictionary> = { pl, en };
 
-/** Adds (deep-merges) the texts of an edition, e.g. Lokalomat Pro's own (ADR 0035). */
-export function registerMessages(locale: Locale, messages: Dictionary): void {
-  const merge = (into: Dictionary, from: Dictionary) => {
-    for (const [k, v] of Object.entries(from)) {
-      const existing = into[k];
-      if (typeof v === 'string' || typeof existing !== 'object' || existing === undefined) into[k] = v;
-      else merge(existing, v);
-    }
-  };
-  // The bundled dictionaries are shared JSON modules: merge into a copy.
-  dictionaries[locale] = structuredClone(dictionaries[locale]);
-  merge(dictionaries[locale], messages);
-}
-
 let current = $state<Locale>('pl');
 
 export function getLocale(): Locale {

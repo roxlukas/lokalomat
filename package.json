@@ -1,20 +1,27 @@
 {
   "name": "studio-lokalsi",
   "private": true,
-  "version": "0.3.7",
+  "version": "0.4.0",
   "license": "MIT",
   "author": "Łukasz Poźniak, AI Transformation (https://aitransformation.pl)",
   "workspaces": [
     "ui",
     "apps/desktop",
-    "apps/mobile"
+    "apps/mobile",
+    "apps/sonda",
+    "apps/sonda/ui",
+    "e2e"
   ],
   "scripts": {
     "tauri": "npm run tauri -w @lokalsi/desktop --",
     "tauri:mobile": "npm run tauri -w @lokalsi/mobile --",
     "dev:ui": "npm run dev -w @lokalsi/ui",
-    "build:ui": "npm run build -w @lokalsi/ui",
-    "check": "npm run check -w @lokalsi/ui",
-    "test": "npm run test -w @lokalsi/ui"
+    "build:ui": "npm run build -w @lokalsi/ui && npm run build -w @lokalsi/sonda-ui",
+    "check": "npm run check -w @lokalsi/ui && npm run check -w @lokalsi/sonda-ui",
+    "test": "npm run test -w @lokalsi/ui && npm run test -w @lokalsi/sonda-ui",
+    "e2e": "npm run e2e -w @lokalsi/e2e",
+    "e2e:engines": "node scripts/e2e-engines.mjs",
+    "sonda": "npm run tauri -w @lokalsi/sonda --",
+    "dev:sonda": "npm run dev -w @lokalsi/sonda-ui"
   }
 }

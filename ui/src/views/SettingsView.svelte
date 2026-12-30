@@ -13,9 +13,9 @@
   import { openExternal } from '../lib/external';
   import LibrarySettings from './settings/LibrarySettings.svelte';
   import { updates } from '../lib/updates.svelte';
+  import { router } from '../lib/router.svelte';
   import NetworkSettings from './settings/NetworkSettings.svelte';
   import ReportProblem from './settings/ReportProblem.svelte';
-  import SlotHost from '../lib/components/SlotHost.svelte';
 
   const THEMES: Theme[] = ['system', 'light', 'dark'];
   const LOG_MODES: LogMode[] = ['normal', 'verbose'];
@@ -160,6 +160,19 @@
         </span>
       </label>
     </div>
+
+    <!-- The guides are in Polish, so the switch shows in the Polish UI only. -->
+    {#if getLocale() === 'pl'}
+      <div class="field">
+        <label class="check">
+          <input type="checkbox" checked={settings.value.guides} onchange={(e) => change({ guides: e.currentTarget.checked })} />
+          <span>
+            <strong>{t('settings.guides.title')}</strong>
+            <span class="muted">{t('settings.guides.hint')}</span>
+          </span>
+        </label>
+      </div>
+    {/if}
   </section>
 
   <LibrarySettings {change} />
@@ -291,8 +304,6 @@
       {/if}
       {#if updates.error}<span class="note note-error small" role="alert">{updates.error}</span>{/if}
     </div>
-    <!-- What the edition adds about itself (Pro: its licence). -->
-    <SlotHost name="about" />
     <dl class="about">
       <div><dt>{t('settings.aboutInfo.author')}</dt><dd>Łukasz Poźniak</dd></div>
       <div><dt>{t('settings.aboutInfo.company')}</dt><dd>AI Transformation Łukasz Poźniak</dd></div>
@@ -308,6 +319,7 @@
         </dd>
       </div>
     </dl>
+    <button type="button" class="btn us" onclick={() => router.go('about')}>{t('about.open')}</button>
   </section>
 </div>
 
@@ -323,6 +335,10 @@
     display: inline-flex;
     gap: var(--space-2);
     align-items: center;
+  }
+
+  .us {
+    width: fit-content;
   }
 
   .settings {

@@ -18,3 +18,11 @@ Thumbs.db
 __pycache__/
 apps/mobile/src-tauri/gen/schemas/
 
+
+# UI builds and tests
+apps/sonda/ui/dist/
+apps/sonda/src-tauri/gen/schemas/
+e2e/test-results/
+e2e/playwright-report/
+workers/python-tts/build/
+workers/python-tts/*.egg-info/

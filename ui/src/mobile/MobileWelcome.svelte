@@ -2,7 +2,6 @@
   import Desktop from 'phosphor-svelte/lib/DesktopIcon';
   import DeviceMobile from 'phosphor-svelte/lib/DeviceMobileIcon';
   import BrandMark from '../lib/components/BrandMark.svelte';
-  import { phone } from './phone.svelte';
   import { t } from '../lib/i18n/index.svelte';
 
   /** First start: how will this phone be used? Two big choices (ADR 0038). */
@@ -11,7 +10,7 @@
 
 <main class="welcome">
   <div class="brand">
-    <BrandMark size={28} pro={phone.pro} />
+    <BrandMark size={28} />
     <span>{t('app.shortName')}</span>
   </div>
   <h1>{t('mobile.welcome.title')}</h1>

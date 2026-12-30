@@ -423,7 +423,7 @@ async fn an_older_computer_that_does_not_stream_still_works() {
     assert_eq!(pieces, ["Stara odpowiedź"]);
 }
 
-/// Without a Pro extension the computer says it is the free edition, so the
+/// Without the media extension the computer says so, and the
 /// phone greys out the tabs it does not have.
 #[tokio::test]
 async fn a_computer_without_extension_says_it_is_free() {

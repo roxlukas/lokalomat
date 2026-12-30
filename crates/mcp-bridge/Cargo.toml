@@ -1,0 +1,23 @@
+[package]
+name = "lokalsi-mcp-bridge"
+description = "lokalomat-mcp: stdio bridge from MCP clients (Claude Code, Claude Desktop, ...) to the local Lubito server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "lokalsi_mcp_bridge"
+
+[[bin]]
+name = "lokalomat-mcp"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+reqwest.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tokio.workspace = true

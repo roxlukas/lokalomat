@@ -1,4 +1,4 @@
-# Releasing Lokalomat (free edition)
+# Releasing Lubito AI Studio
 
 How a release is prepared, built, signed and published. Background and decisions: ADR 0029
 (release builds and signed updates). GitHub CI is off, so releases are built by hand:
@@ -9,7 +9,7 @@ Windows on the owner's PC, Linux on the NUC (Ubuntu 24.04).
 | File | Platform |
 |---|---|
 | `Lokalomat-AI-Studio_<version>_x64-setup.exe` | Windows, per-user NSIS installer (the updater uses it) |
-| `Lokalomat-AI-Studio_<version>_x64_pl-PL.msi` | Windows, for admins |
+| `Lokalomat-AI-Studio_<version>_x64_pl-PL.msi` | Windows, for admins (an app installed from it updates with it) |
 | `Lokalomat-AI-Studio_<version>_amd64.AppImage` | Linux (the only format that updates itself) |
 | `Lokalomat-AI-Studio_<version>_amd64.deb` | Linux |
 | `latest.json`, `SHA256SUMS.txt` | written by `publish` |
@@ -96,7 +96,20 @@ This merges the folders, writes `latest.json` and `SHA256SUMS.txt` and creates a
 release `v<version>` in `roxlukas/lokalomat`. Nothing reaches users until the owner publishes
 the draft on GitHub: the updater reads `releases/latest`, which skips drafts.
 
-## 4. After publishing
+## 4. The old Pro feed (ADR 0075)
+
+Users of the former paid edition get this app through their old update feed. After the GitHub
+release is public, set the variables of step 2 to the key of the **paid** edition and run:
+
+```sh
+node scripts/release.mjs pro-feed notes.md <windows folder> <linux folder>
+```
+
+Check that the key id of its signatures is the one built into the paid edition, then upload
+`target/release-out/<version>-pro-feed/latest.json` in place of the old feed's file. The feed
+must stay online.
+
+## 5. After publishing
 
 - Install the previous version, open Settings → About, press "Check now" and update.
 - Keep the build folders until the update path is confirmed.
@@ -108,4 +121,4 @@ the draft on GitHub: the updater reads `releases/latest`, which skips drafts.
 - `npm ci` still running when the first commit starts makes the gate fail on a missing
   `svelte-check`.
 - The Windows build writes into `target/release`; never share that `target` folder with another
-  edition (the script takes the installer by version, so two editions would be mixed).
+  build of the same version (the script takes the installer by version).

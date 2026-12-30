@@ -385,7 +385,7 @@ impl Connection {
         .await
     }
 
-    /// MCP tools of a Pro computer (ADR 0051); none from a free or an older computer.
+    /// MCP tools of the computer (ADR 0051); none from an older computer.
     pub async fn tools(&self) -> Result<Vec<RemoteTool>, ClientError> {
         match self
             .json("GET", "/v1/tools", None::<&()>, CONNECT_TIMEOUT * 4)

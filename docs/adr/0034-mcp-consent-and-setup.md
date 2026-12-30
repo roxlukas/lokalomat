@@ -66,7 +66,7 @@ says it is.
 - `claude mcp add` was run for both shapes in a throwaway config folder (HTTP with a header,
   stdio with environment variables); Claude Code listed both and the bridge's "app not
   running" error reached its health check.
-- Real app (release build on NIAGARA, driven through WebView2 CDP, with the real `lokalomat-mcp`
+- Real app (release build on the main test PC, driven through WebView2 CDP, with the real `lokalomat-mcp`
   bridge as the client): a new program made the dialog appear with its name and the key, the
   page behind was inert, and the `initialize` answer waited; *Zezwól* let it in and the nine
   tools worked; connecting again asked nothing; the list showed the program and its version;

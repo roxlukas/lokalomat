@@ -113,7 +113,7 @@ The RTX 3090 was shared with another GPU program during this run: 23 GB used and
 busy right after, measured with `nvidia-smi`. That explains why its decisions are slower
 than the RTX 2070's below.
 
-**8 GB card**: srwpodbiurkiem2 (Windows 10, RTX 2070 8 GB, driver 560.94, i7-870, 16 GB
+**8 GB card**: the RTX 2070 PC (Windows 10, RTX 2070 8 GB, driver 560.94, i7-870, 16 GB
 RAM), the same binary, a clean folder, budget 7 680 MB:
 
 | Step | Result |

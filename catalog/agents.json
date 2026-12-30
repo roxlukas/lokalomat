@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "agents": [
+    {
+      "id": "goose",
+      "name": "Goose",
+      "publisher": "Agentic AI Foundation",
+      "homepage": "https://github.com/aaif-goose/goose",
+      "license": {
+        "name": "Apache-2.0",
+        "open_source": true
+      },
+      "description_pl": "Agent do codziennych zadań: pisze, szuka w plikach i uruchamia polecenia.",
+      "description_en": "An everyday agent: it writes, searches files and runs commands.",
+      "install": {
+        "kind": "binary",
+        "engine": "goose"
+      },
+      "launch": {
+        "kind": "terminal",
+        "args": [
+          "session"
+        ],
+        "check": [
+          "run",
+          "-t",
+          "{prompt}"
+        ]
+      },
+      "needs": {
+        "tools": true,
+        "min_context": 16384,
+        "account": false
+      }
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "publisher": "Anomaly",
+      "homepage": "https://opencode.ai",
+      "license": {
+        "name": "MIT",
+        "open_source": true
+      },
+      "description_pl": "Agent dla programistów: czyta i zmienia kod w wybranym folderze.",
+      "description_en": "An agent for developers: it reads and changes code in the folder you pick.",
+      "install": {
+        "kind": "binary",
+        "engine": "opencode"
+      },
+      "launch": {
+        "kind": "terminal",
+        "args": [],
+        "check": [
+          "run",
+          "{prompt}"
+        ]
+      },
+      "needs": {
+        "tools": true,
+        "min_context": 16384,
+        "account": false
+      }
+    },
+    {
+      "id": "pi",
+      "name": "Pi",
+      "publisher": "Earendil",
+      "homepage": "https://pi.dev",
+      "license": {
+        "name": "MIT",
+        "open_source": true
+      },
+      "description_pl": "Mały, prosty agent do kodu, który działa w terminalu.",
+      "description_en": "A small, simple coding agent that works in the terminal.",
+      "install": {
+        "kind": "npm",
+        "package": "@earendil-works/pi-coding-agent",
+        "version": "1.5.2",
+        "bin": "pi"
+      },
+      "launch": {
+        "kind": "terminal",
+        "args": [],
+        "check": [
+          "-p",
+          "{prompt}"
+        ]
+      },
+      "needs": {
+        "tools": true,
+        "min_context": 16384,
+        "account": false
+      }
+    },
+    {
+      "id": "cline",
+      "name": "Cline",
+      "publisher": "Cline Bot",
+      "homepage": "https://cline.bot",
+      "license": {
+        "name": "Apache-2.0",
+        "open_source": true
+      },
+      "description_pl": "Agent do kodu, który pyta o zgodę przed każdą zmianą.",
+      "description_en": "A coding agent that asks before every change.",
+      "install": {
+        "kind": "npm",
+        "package": "cline",
+        "version": "3.0.74",
+        "bin": "cline"
+      },
+      "launch": {
+        "kind": "terminal",
+        "args": [
+          "--tui"
+        ],
+        "check": [
+          "{prompt}"
+        ],
+        "background": [
+          "--cline-hub-daemon"
+        ]
+      },
+      "needs": {
+        "tools": true,
+        "min_context": 16384,
+        "account": false
+      }
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes Agent",
+      "publisher": "Nous Research",
+      "homepage": "https://hermes-agent.nousresearch.com",
+      "license": {
+        "name": "MIT",
+        "open_source": true
+      },
+      "description_pl": "Agent, który uczy się przy pracy i pamięta, co działa.",
+      "description_en": "An agent that learns as it works and remembers what works.",
+      "install": {
+        "kind": "uv",
+        "source": "https://github.com/NousResearch/hermes-agent/archive/ae2a81ccc00e9b7c06301523e5bb09608397149c.tar.gz",
+        "sha256": "fe3481973fd7b4f78a4f716110e793b1474ec5eec9d44fc0332c6be40fa9b776",
+        "version": "0.23.2",
+        "bin": "hermes",
+        "python": "3.14"
+      },
+      "launch": {
+        "kind": "terminal",
+        "args": [],
+        "check": [
+          "chat",
+          "--oneshot",
+          "-Q",
+          "--yolo",
+          "-q",
+          "{prompt}"
+        ]
+      },
+      "needs": {
+        "tools": true,
+        "min_context": 64000,
+        "account": false
+      }
+    },
+    {
+      "id": "openclaw",
+      "name": "OpenClaw",
+      "publisher": "OpenClaw",
+      "homepage": "https://openclaw.ai",
+      "license": {
+        "name": "MIT",
+        "open_source": true
+      },
+      "description_pl": "Osobisty asystent z panelem w przeglądarce: zadania, pliki i polecenia.",
+      "description_en": "A personal assistant with a browser panel: tasks, files and commands.",
+      "install": {
+        "kind": "npm",
+        "package": "openclaw",
+        "version": "2026.11.5",
+        "bin": "openclaw",
+        "allow_scripts": true
+      },
+      "launch": {
+        "kind": "terminal",
+        "args": [
+          "gateway",
+          "run"
+        ],
+        "web": {
+          "port": 47823,
+          "url_args": [
+            "dashboard",
+            "--no-open",
+            "--json"
+          ],
+          "url_field": "browserUrl"
+        },
+        "check": [
+          "agent",
+          "exec",
+          "{prompt}",
+          "--model",
+          "{model}",
+          "--cwd",
+          "{cwd}",
+          "--local-model-lean",
+          "--timeout",
+          "900"
+        ]
+      },
+      "needs": {
+        "tools": true,
+        "min_context": 32768,
+        "account": false
+      }
+    },
+    {
+      "id": "droid",
+      "name": "Droid",
+      "publisher": "Factory",
+      "homepage": "https://factory.ai",
+      "license": {
+        "name": "Proprietary",
+        "open_source": false
+      },
+      "description_pl": "Agent do kodu od firmy Factory.",
+      "description_en": "A coding agent by Factory.",
+      "install": {
+        "kind": "binary",
+        "engine": "droid"
+      },
+      "launch": {
+        "kind": "terminal",
+        "args": [],
+        "check": [
+          "exec",
+          "--model",
+          "{model}",
+          "--auto",
+          "low",
+          "--cwd",
+          "{cwd}",
+          "{prompt}"
+        ]
+      },
+      "needs": {
+        "tools": true,
+        "min_context": 32768,
+        "account": true,
+        "user_settings": true
+      }
+    }
+  ]
+}

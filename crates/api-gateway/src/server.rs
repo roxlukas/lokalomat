@@ -79,7 +79,7 @@ impl IntoResponse for ApiError {
 #[derive(Debug, Clone)]
 pub struct DeviceId(pub String);
 
-/// What the routes of the free edition do: chat and decisions. The app
+/// What the built-in routes do: chat and decisions. The app
 /// implements it with its modes ([`crate::backend::ModesBackend`]). Further
 /// modes (speech, images, songs…) are added by a [`GatewayExtension`].
 pub trait Backend: Send + Sync + 'static {
@@ -148,14 +148,10 @@ pub trait Backend: Send + Sync + 'static {
     fn expert(&self) -> bool {
         false
     }
-    /// The computer runs the Pro edition (sent to the phone in `/v1/info`).
-    fn pro(&self) -> bool {
-        false
-    }
 }
 
-/// More routes and modes added to the phone gateway (ADR 0035): the Pro
-/// edition brings speech, transcription, images, songs and the gallery. The
+/// More routes and modes added to the phone gateway: speech,
+/// transcription, images, songs and the gallery (`lokalsi-api-gateway-media`). The
 /// routes are mounted under `/v1` behind the same device check, rate limit and
 /// `no-store` header as the built-in ones.
 pub trait GatewayExtension: Send + Sync + 'static {
@@ -588,7 +584,7 @@ fn router(shared: Arc<Shared>) -> Router {
         .route("/jobs/{job_id}/cancel", post(cancel_job))
         .route("/models", get(models))
         .with_state(Arc::clone(&shared));
-    // Extra routes (the Pro edition) join before the device check, so they get
+    // Extra routes (the media modes) join before the device check, so they get
     // the same authentication, rate limit and `no-store` header.
     let v1 = match &shared.extension {
         Some(ext) => v1.merge(ext.routes()),
@@ -811,8 +807,7 @@ async fn info(State(s): State<Arc<Shared>>) -> Json<Info> {
             modes
         },
         expert: s.backend.expert(),
-        pro: s.backend.pro(),
-        // The Pro edition always mounts its routes through an extension.
+        pro: s.extension.is_some(),
         free: s.extension.is_none(),
     })
 }

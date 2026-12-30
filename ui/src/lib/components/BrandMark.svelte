@@ -1,14 +1,10 @@
 <script lang="ts">
-  // The Lokalomat mark: purple (epic) in the free edition, gold (legendary) in Pro (desktop header, phone).
+  // The Lubito mark (desktop header, phone).
   // Two gradients per mark; ids are unique so several marks can share a page.
-  let { size = 24, pro = false }: { size?: number; pro?: boolean } = $props();
+  let { size = 24 }: { size?: number } = $props();
 
   const id = `lm${Math.random().toString(36).slice(2, 8)}`;
-  const palette = $derived(
-    pro
-      ? { l1: '#d9bf6f', l2: '#85692c', d1: '#3b4a7a', d2: '#151c3b' }
-      : { l1: '#d8b4fe', l2: '#9333ea', d1: '#6d28d9', d2: '#2e1065' },
-  );
+  const palette = { l1: '#d8b4fe', l2: '#9333ea', d1: '#6d28d9', d2: '#2e1065' };
 </script>
 
 <svg width={size} height={size} viewBox="150 30 365 325" aria-hidden="true">

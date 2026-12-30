@@ -76,7 +76,7 @@ pub fn prepare(home: &Path) -> Prepared {
     match unpack(&dir(home), FILES) {
         Ok(Some(dir)) => {
             let path = path_with(&dir, std::env::var_os("PATH"));
-            // SAFETY: called first thing in `run_with`, before logging, Tauri
+            // SAFETY: called first thing in `run`, before logging, Tauri
             // or Tokio start any thread, so nothing reads the environment
             // concurrently.
             unsafe { std::env::set_var("PATH", path) };

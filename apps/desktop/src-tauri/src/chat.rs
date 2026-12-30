@@ -37,7 +37,7 @@ fn llm(state: &AppState) -> Arc<EngineService> {
     Arc::clone(&state.llm)
 }
 
-/// The engine `id` (default: llama.cpp); the edition's own engines are handled by its extension.
+/// The engine `id` (default: llama.cpp); the media engines are handled by the extension.
 fn engine(state: &AppState, id: Option<&str>) -> Res<Arc<EngineService>> {
     let id = id.unwrap_or("llama-cpp");
     if id == "llama-cpp" {
@@ -386,7 +386,7 @@ pub struct ChatSent {
     assistant: Message,
 }
 
-/// Tools of the chat that depend on the edition and the installed models (ADR 0071).
+/// Tools of the chat that depend on the installed models (ADR 0071).
 #[derive(Debug, Serialize)]
 pub struct ChatToolsReady {
     /// The model can make pictures: the picture button shows.
@@ -712,7 +712,7 @@ pub fn ensure_chat_engine(app: &AppHandle) {
 
 /// Installs the engine for `modality` in the background when a model of that
 /// kind is present (PRD §15). Chat and decision models use llama.cpp; the
-/// edition's extension handles the other kinds.
+/// extension handles the other kinds.
 pub fn ensure_engine_for(app: &AppHandle, modality: Modality) {
     match modality {
         Modality::Llm | Modality::Decision => ensure_chat_engine(app),

@@ -1,0 +1,24 @@
+[package]
+name = "lokalomat-sonda"
+description = "Lokalomat Sonda – hardware check before installing Lubito (ADR 0056)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "lokalomat_sonda_app"
+
+[build-dependencies]
+tauri-build = { version = "2.7.4", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.5", features = [] }
+tauri-plugin-opener = "2.7.3"
+lokalomat-sonda-core = { path = "../../../crates/sonda" }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+dirs.workspace = true

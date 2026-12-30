@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Component } from 'svelte';
-  import { slotItems, type SlotName } from '../edition/registry';
+  import { slotItems, type SlotName } from '../registry';
 
-  /** Renders what the edition registered for `name`; nothing in the free edition. */
+  /** Renders what was registered for `name`. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let { name, props = {} }: { name: SlotName; props?: Record<string, any> } = $props();
 

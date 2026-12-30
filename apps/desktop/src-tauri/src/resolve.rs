@@ -1,6 +1,6 @@
 //! Which downloaded model a mode uses: the requested one, the default, or the
 //! first fully installed (shared by the Workshop commands, the local server and
-//! the phone). Free edition code; the Pro edition adds the media modes on top.
+//! the phone). `studio` adds the media modes on top.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

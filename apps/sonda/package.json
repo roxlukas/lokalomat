@@ -1,0 +1,11 @@
+{
+  "name": "@lokalsi/sonda",
+  "private": true,
+  "version": "0.4.0",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4"
+  }
+}

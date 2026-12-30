@@ -1,6 +1,6 @@
 # ADR 0035: Free open-source Lokalomat and closed-source Lokalomat Pro
 
-- Status: accepted (owner, 2026-11-19: two editions; public MIT repository plus a private Pro
+- Status: superseded by [ADR 0075](0075-one-edition.md)
   repository; Pro is a separate installer unlocked by a licence key).
 - Date: 2026-11-19
 

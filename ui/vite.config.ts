@@ -6,7 +6,6 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
   resolve: {
-    alias: { '@edition': '/src/edition/free.ts' },
     // Tests that mount a component need Svelte's browser build, not the server one.
     ...(mode === 'test' ? { conditions: ['browser'] } : {}),
   },

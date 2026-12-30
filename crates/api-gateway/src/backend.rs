@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 
 use lokalsi_core::catalog::{Modality, ModelRef};
 use lokalsi_core::devices::Devices;
-use lokalsi_core::edition::Edition;
 use lokalsi_core::jobs::{Job, JobKind, JobStatus, Jobs};
 use lokalsi_engines::activity::{Activity, Slot, Source, Tracked};
 use lokalsi_engines::llama::{ChatMessage, ChatParams};
@@ -32,30 +31,24 @@ pub struct ModesBackend {
     modes: Arc<ModeRunner>,
     resolver: Arc<dyn ModelResolver>,
     expert: ExpertFlag,
-    /// The edition the app runs (the desktop shell's extension knows it);
-    /// the phone shows the gold mark and launcher icon for Pro.
-    edition: Edition,
 }
 
 impl ModesBackend {
     /// A backend that offers every mode, decisions included (examples, tests).
     pub fn new(modes: Arc<ModeRunner>, resolver: Arc<dyn ModelResolver>) -> Arc<Self> {
-        Self::with_expert(modes, resolver, Box::new(|| true), Edition::Free)
+        Self::with_expert(modes, resolver, Box::new(|| true))
     }
 
     /// `expert`: decisions are offered to the phone only while it answers `true`.
-    /// `edition`: what `/v1/info` reports as `pro`.
     pub fn with_expert(
         modes: Arc<ModeRunner>,
         resolver: Arc<dyn ModelResolver>,
         expert: ExpertFlag,
-        edition: Edition,
     ) -> Arc<Self> {
         Arc::new(ModesBackend {
             modes,
             resolver,
             expert,
-            edition,
         })
     }
 
@@ -75,7 +68,7 @@ impl ModesBackend {
             .track(slot, Source::Phone(name), model)
     }
 
-    /// Modes of the free edition the phone may use, with their model kind.
+    /// Built-in modes the phone may use, with their model kind.
     fn mode_list(&self) -> Vec<(Modality, &'static str)> {
         let mut list = vec![(Modality::Llm, "chat")];
         if (self.expert)() {
@@ -292,10 +285,6 @@ impl Backend for ModesBackend {
 
     fn expert(&self) -> bool {
         (self.expert)()
-    }
-
-    fn pro(&self) -> bool {
-        self.edition.is_pro()
     }
 
     fn chat(
@@ -689,7 +678,7 @@ mod tests {
         }
     }
 
-    /// Chat and decisions on a job queue; no media engines (free edition).
+    /// Chat and decisions on a job queue; no media engines.
     fn runner(dir: &Path) -> Arc<ModeRunner> {
         let db = Arc::new(Db::open(&dir.join("app.db")).unwrap());
         let queue = JobQueue::new(
@@ -712,12 +701,7 @@ mod tests {
     }
 
     fn backend(dir: &Path, expert: bool) -> Arc<ModesBackend> {
-        ModesBackend::with_expert(
-            runner(dir),
-            Arc::new(Empty),
-            Box::new(move || expert),
-            Edition::Free,
-        )
+        ModesBackend::with_expert(runner(dir), Arc::new(Empty), Box::new(move || expert))
     }
 
     fn spam_question() -> DecisionJobRequest {
@@ -805,19 +789,6 @@ mod tests {
         })
         .await
         .expect("the request ended");
-    }
-
-    #[tokio::test]
-    async fn pro_follows_the_edition_it_was_given() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(!Backend::pro(&*backend(dir.path(), false)));
-        let pro = ModesBackend::with_expert(
-            runner(dir.path()),
-            Arc::new(Empty),
-            Box::new(|| false),
-            Edition::Pro,
-        );
-        assert!(Backend::pro(&*pro));
     }
 
     #[tokio::test]

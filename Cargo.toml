@@ -5,6 +5,14 @@ members = [
     "crates/engines",
     "crates/hwprobe",
     "crates/api-gateway",
+    "crates/api-gateway-media",
+    "crates/engines-media",
+    "crates/automations",
+    "crates/mcp",
+    "crates/mcp-bridge",
+    "crates/agents",
+    "crates/sonda",
+    "apps/sonda/src-tauri",
     "apps/desktop/src-tauri",
     "apps/mobile/src-tauri",
     "crates/tauri-plugin-localllm",
@@ -15,7 +23,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.7"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
 authors = ["Łukasz Poźniak, AI Transformation"]
@@ -26,6 +34,11 @@ publish = false
 lokalsi-core = { path = "crates/core" }
 lokalsi-engines = { path = "crates/engines" }
 lokalsi-hwprobe = { path = "crates/hwprobe" }
+lokalsi-engines-media = { path = "crates/engines-media" }
+lokalsi-api-gateway-media = { path = "crates/api-gateway-media" }
+lokalsi-automations = { path = "crates/automations" }
+lokalsi-mcp = { path = "crates/mcp" }
+lokalsi-agents = { path = "crates/agents" }
 lokalsi-phone-models = { path = "crates/phone-models" }
 lokalsi-web = { path = "crates/web" }
 lokalsi-artifact-player = { path = "crates/artifact-player" }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
   import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
-  import { inspectorSection } from '../edition/registry';
+  import { inspectorSection } from '../registry';
   import { t } from '../i18n/index.svelte';
   import { router } from '../router.svelte';
   import { readLocal, writeLocal } from '../storage';
@@ -10,7 +10,7 @@
 
   const STORAGE_KEY = 'lokalsi.inspector-open';
   let open = $state(readLocal(STORAGE_KEY, false));
-  // The open Workshop mode's section, registered by the edition (ADR 0036).
+  // The open Workshop mode's section (ADR 0036).
   const section = $derived(router.current === 'workshop' ? inspectorSection(workshop.mode) : undefined);
 
   function toggle() {

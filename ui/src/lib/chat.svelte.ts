@@ -105,7 +105,7 @@ class ChatStore {
   web = $state(readLocal<boolean>(WEB_KEY, false));
   /** The picture button: the model may make pictures (`image_create`, ADR 0071). Off by default. */
   image = $state(readLocal<boolean>(IMAGE_KEY, false));
-  /** This edition makes pictures and an image model is installed: the button shows. */
+  /** An image model is installed: the button shows. */
   imageReady = $state(false);
   /** The document the user opened last in this chat: the model gets its text for edits. */
   focus = $state<number | null>(null);

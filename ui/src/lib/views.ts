@@ -1,8 +1,8 @@
-import { registeredViews, registeredWorkshopModes, type ViewDef, type WorkshopModeDef } from './edition/registry';
+import { registeredViews, registeredWorkshopModes, type ViewDef, type WorkshopModeDef } from './registry';
 
 export type { ViewDef };
 
-/** Views for the current mode, in rail order (what the edition registered). */
+/** Views for the current mode, in rail order (what `features.ts` registered). */
 export function visibleViews(expert: boolean): ViewDef[] {
   return registeredViews().filter((v) => expert || !v.expert);
 }
@@ -33,7 +33,7 @@ export function menuEntries(expert: boolean): MenuEntry[] {
   return entries;
 }
 
-/** Is this menu entry the open place? A hidden view lights its mode (Pro: voices → Głos). */
+/** Is this menu entry the open place? A hidden view lights its mode (voices → Głos). */
 export function entryActive(entry: MenuEntry, current: string, mode: string): boolean {
   if (entry.kind === 'view') return current === entry.view.id;
   if (current === 'workshop') return mode === entry.mode.id;

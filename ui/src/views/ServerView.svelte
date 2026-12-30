@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GuideLink from '../lib/components/GuideLink.svelte';
   import Server from '@lucide/svelte/icons/server';
   import Copy from '@lucide/svelte/icons/copy';
   import KeyRound from '@lucide/svelte/icons/key-round';
@@ -15,7 +16,7 @@
   import { boardSource } from '../lib/serverBoard';
   import { settings } from '../lib/settings.svelte';
   import ViewHost from '../lib/components/ViewHost.svelte';
-  import { registeredServerTabs } from '../lib/edition/registry';
+  import { registeredServerTabs } from '../lib/registry';
   import { readLocal, writeLocal } from '../lib/storage';
   import { CONTEXT_MAX, contextChoice, contextChoices, contextOption } from '../lib/contextSizes';
 
@@ -37,7 +38,7 @@
   let renaming = $state<{ id: string; name: string } | null>(null);
   let snippet = $state<Snippet>('curl');
   let port = $state(47822);
-  // The free edition has the server only; Pro adds tabs (agents, MCP; ADR 0035).
+  // The server first, then the registered tabs (agents, MCP).
   const extraTabs = registeredServerTabs();
   const TABS = ['server', ...extraTabs.map((x) => x.id)];
   const saved = readLocal<string>('lokalsi.server-tab', 'server');
@@ -250,6 +251,7 @@
     {#if server?.lan}
       <p class="note note-warn small">{t('server.lanWarn')}</p>
       {#if server.lan_url}<p class="muted small">{t('server.lanAddress', { address: server.lan_url })}</p>{/if}
+      <GuideLink guide="company" />
     {/if}
     <label class="inline">
       <span class="muted small">{t('server.port')}</span>

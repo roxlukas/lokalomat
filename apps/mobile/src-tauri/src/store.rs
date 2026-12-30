@@ -203,11 +203,11 @@ mod tests {
 
     #[test]
     fn an_old_file_with_one_computer_keeps_working() {
-        let old = r#"{"identity":"abc","credentials":{"host":"h","port":1,"fingerprint":"fp","device_id":"d","access_key":"k","computer_name":"NIAGARA"}}"#;
+        let old = r#"{"identity":"abc","credentials":{"host":"h","port":1,"fingerprint":"fp","device_id":"d","access_key":"k","computer_name":"MY-PC"}}"#;
         let saved: Saved = serde_json::from_str::<Saved>(old).unwrap().migrated();
         assert_eq!(saved.computers.len(), 1);
         assert_eq!(saved.active.as_deref(), Some("fp"));
-        assert_eq!(saved.active_credentials().unwrap().computer_name, "NIAGARA");
+        assert_eq!(saved.active_credentials().unwrap().computer_name, "MY-PC");
         // Saved again, the old field is gone.
         assert!(
             !serde_json::to_string(&saved)

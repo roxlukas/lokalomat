@@ -1,7 +1,6 @@
 <script lang="ts">
   import Mail from '@lucide/svelte/icons/mail';
   import { t } from '../../lib/i18n/index.svelte';
-  import { edition } from '../../lib/edition.svelte';
   import { openExternal } from '../../lib/external';
   import { reportMailto, REPORT_EMAIL } from '../../lib/report';
   import type { AppInfo } from '../../lib/ipc';
@@ -17,7 +16,6 @@
     reportMailto({
       description,
       reply,
-      edition: edition.isPro ? 'pro' : 'free',
       version: info?.version ?? '',
       system: info ? `${info.os}/${info.arch}` : undefined,
       attachSystem,

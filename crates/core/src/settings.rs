@@ -88,6 +88,8 @@ pub struct AppSettings {
     pub send_key: SendKey,
     /// Seasonal decoration on the edge of the message box (ADR 0065).
     pub seasonal_effects: bool,
+    /// Links to guides on aitransformation.pl where they fit (ADR 0076).
+    pub guides: bool,
     /// Use the models of Ollama and LM Studio on this computer (ADR 0069).
     pub external_models: bool,
     /// Their model folders when they are not found by themselves (Expert).
@@ -118,6 +120,7 @@ impl Default for AppSettings {
             update_check: true,
             send_key: SendKey::default(),
             seasonal_effects: true,
+            guides: true,
             external_models: true,
             ollama_models_dir: None,
             lmstudio_models_dir: None,
@@ -205,6 +208,7 @@ mod tests {
             update_check: false,
             send_key: SendKey::Enter,
             seasonal_effects: false,
+            guides: false,
             external_models: false,
             ollama_models_dir: Some("D:/AI/models".into()),
             lmstudio_models_dir: None,
@@ -238,6 +242,7 @@ mod tests {
         assert!(!loaded.settings.onboarded);
         assert_eq!(loaded.settings.send_key, SendKey::CtrlEnter);
         assert!(loaded.settings.seasonal_effects, "on unless switched off");
+        assert!(loaded.settings.guides, "on unless switched off");
     }
 
     #[test]

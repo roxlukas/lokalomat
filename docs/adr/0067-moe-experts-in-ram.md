@@ -32,7 +32,7 @@ Two catches, both checked on b13563:
 
 ### Measurements
 
-NIAGARA (RTX 3090 24 GB, 64 GB RAM, Core i5-11400F, llama.cpp uses 6 threads), Qwen4 35B-A3B UD-IQ4_XS, n-gram
+the main test PC (RTX 3090 24 GB, 64 GB RAM, Core i5-11400F, llama.cpp uses 6 threads), Qwen4 35B-A3B UD-IQ4_XS, n-gram
 table in RAM, `-c 16384`, q8_0 KV, b13563. A smaller card is stood in for by
 `--fit-target` (the margin that leaves that much VRAM) and by a matching `-ngl`/`-ncmoe`.
 Prompt: the first 14 kB of `PRD.md` (4 655 tokens), then 256 tokens; a second short
@@ -51,7 +51,7 @@ prompt gives the same decode speeds within ±10%.
 On an 8 GB card the cache gives about 6× the decode speed of `-ngl` and 5× the
 prompt speed. It used 200–300 MB more than the margin allows, which the default
 1 GB margin covers. With experts in RAM it picks `--load-mode dio`: the file is read
-from the disk at every load (70 s on NIAGARA's HDD instead of 10 s from the page cache).
+from the disk at every load (70 s on the main test PC's HDD instead of 10 s from the page cache).
 
 ## Decision
 
@@ -76,7 +76,7 @@ from the disk at every load (70 s on NIAGARA's HDD instead of 10 s from the page
 ## Consequences
 
 - MoE models on cards smaller than the model become usable (about 70–85 tok/s
-  instead of about 12 on NIAGARA).
+  instead of about 12 on the main test PC).
 - The context window is still planned as if the whole model were on the card, so a
   small card keeps a small window although the experts free most of the VRAM. A plan
   that counts only the non-expert weights is a possible follow-up.

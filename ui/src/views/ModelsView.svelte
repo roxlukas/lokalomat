@@ -62,7 +62,7 @@
   let hasDataDir = $derived(Boolean(settings.value.data_dir));
   // Basic mode hides Expert-only kinds of models (decision models, ADR 0024).
   let catalog = $derived(models.list.filter((m) => !m.custom && (expert || !EXPERT_MODALITIES.includes(m.modality))));
-  // Only the kinds of models this edition's catalog has (the free edition: chat and decisions).
+  // Only the kinds of models the catalog has.
   let modalities = $derived(
     MODALITIES.filter((m) => (expert || !EXPERT_MODALITIES.includes(m)) && models.list.some((x) => x.modality === m)),
   );

@@ -2,10 +2,8 @@
   import Cpu from 'phosphor-svelte/lib/CpuIcon';
   import Desktop from 'phosphor-svelte/lib/DesktopIcon';
   import Plus from 'phosphor-svelte/lib/PlusIcon';
-  import Sparkle from 'phosphor-svelte/lib/SparkleIcon';
   import Trash from 'phosphor-svelte/lib/TrashIcon';
   import BrandMark from '../lib/components/BrandMark.svelte';
-  import { PRO_URL } from '../lib/external';
   import { t } from '../lib/i18n/index.svelte';
   import { api, describe, inApp, type Computers } from './api';
   import MobileInspector from './MobileInspector.svelte';
@@ -14,8 +12,8 @@
   const SITE_URL = 'https://aitransformation.pl';
 
   /**
-   * Settings: the paired computers (add, forget), the models on this phone,
-   * a small Lokalomat Pro banner (only while no Pro computer is paired) and "About".
+   * Settings: the paired computers (add, forget), the models on this phone
+   * and "About".
    */
   let {
     computers,
@@ -76,14 +74,6 @@
 
   {#if error}<p class="note note-error" role="alert">{error}</p>{/if}
 
-  {#if !phone.pro}
-    <a class="pro" href={PRO_URL} target="_blank" rel="noopener" onclick={(e) => openLink(e, PRO_URL)}>
-      <Sparkle size={20} aria-hidden="true" />
-      <span class="pro-text">{t('mobile.settings.proText')}</span>
-      <span class="pro-action">{t('mobile.settings.proAction')}</span>
-    </a>
-  {/if}
-
   <section aria-labelledby="computers-title">
     <h3 id="computers-title">{t('mobile.settings.computers')}</h3>
     {#each computers.list as c (c.id)}
@@ -134,13 +124,14 @@
   <section class="about" aria-labelledby="about-title">
     <h3 id="about-title">{t('mobile.settings.about')}</h3>
     <div class="about-head">
-      <BrandMark size={28} pro={phone.pro} />
+      <BrandMark size={28} />
       <div>
         <strong>{t('mobile.settings.appName')}</strong>
         {#if version}<span class="muted small">{t('mobile.settings.version', { version })}</span>{/if}
       </div>
     </div>
     <p class="muted small">{t('mobile.settings.aboutApp')}</p>
+    <p class="small">{t('about.signature')}</p>
     <p class="small">
       {t('mobile.settings.company')}<br />
       <a href={SITE_URL} target="_blank" rel="noopener" onclick={(e) => openLink(e, SITE_URL)}>{t('mobile.settings.site')}</a>
@@ -200,31 +191,6 @@
   section {
     display: grid;
     gap: var(--space-2);
-  }
-
-  .pro {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 48px;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-m);
-    background: var(--accent-soft);
-    color: var(--text);
-    font-size: var(--text-s);
-    text-decoration: none;
-  }
-
-  .pro-text {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .pro-action {
-    flex: none;
-    font-weight: 600;
-    color: var(--accent);
   }
 
   .switch {
