@@ -23,6 +23,8 @@ variant and no external CDNs).
   come from `@fontsource` (SIL OFL 1.1). The two Caviar Dreams files are copied from
   aitransformation.pl (`ui/src/assets/fonts/`); **the owner confirms the font licence
   allows embedding it in a distributed app** – otherwise swap `--font-display` to Inter.
+- **2026-12-30:** headings and the app name use Inter. The licence of Caviar Dreams does not
+  allow redistributing the font files, so they were removed (see also ADR 0075).
 - The app keeps its own logo (Studio Lokalsi), recoloured to the accent.
 
 ## Consequences

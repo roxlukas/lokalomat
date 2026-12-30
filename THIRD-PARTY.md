@@ -6,8 +6,7 @@ Lubito AI Studio is MIT ([LICENSE](LICENSE)). It uses the work of others, under 
 
 Rust crates and npm packages. The installers carry their licence texts in
 `THIRD-PARTY-LICENSES.txt`, written by `node scripts/third-party.mjs`. Fonts: Inter and
-JetBrains Mono (SIL Open Font License 1.1); Caviar Dreams by Lauren Thompson (free to use, also
-commercially, but its font files may not be redistributed; the MIT licence does not cover them).
+JetBrains Mono (SIL Open Font License 1.1).
 
 ## Downloaded by the app when a mode needs it
 
