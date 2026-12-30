@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bar of the artifact player (ADR 0073); colours from ui/src/styles/tokens.css. -->
+<resources>
+    <color name="localllm_player_bar">#ffffff</color>
+    <color name="localllm_player_text">#0f172a</color>
+    <bool name="localllm_player_light">true</bool>
+    <style name="LocalLlmPlayer" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/localllm_player_bar</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

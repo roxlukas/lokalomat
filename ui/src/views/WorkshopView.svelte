@@ -137,7 +137,9 @@
   }
 
   /** Downloads go through the save dialog; PDF through the webview's print dialog (ADR 0051). */
-  const artifactActions: ArtifactActions = inTauri ? { saveText: ipc.saveText, describe: describeError } : { describe: describeError };
+  const artifactActions: ArtifactActions = inTauri
+    ? { saveText: ipc.saveText, run: ipc.runArtifact, stop: ipc.stopArtifact, describe: describeError }
+    : { describe: describeError };
   let allArtifacts = $derived(chat.messages.flatMap((m) => m.artifacts ?? []));
   // Another chat or another mode: its documents are not this one's.
   $effect(() => {

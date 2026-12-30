@@ -10,6 +10,7 @@ members = [
     "crates/tauri-plugin-localllm",
     "crates/phone-models",
     "crates/web",
+    "crates/artifact-player",
     "tools/catalog-sync",
 ]
 
@@ -27,6 +28,7 @@ lokalsi-engines = { path = "crates/engines" }
 lokalsi-hwprobe = { path = "crates/hwprobe" }
 lokalsi-phone-models = { path = "crates/phone-models" }
 lokalsi-web = { path = "crates/web" }
+lokalsi-artifact-player = { path = "crates/artifact-player" }
 lokalsi-api-gateway = { path = "crates/api-gateway", default-features = false }
 
 serde = { version = "1.0.229", features = ["derive"] }

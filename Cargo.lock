@@ -2751,6 +2751,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lokalsi-artifact-player"
+version = "0.3.6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tao",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "wry",
+]
+
+[[package]]
 name = "lokalsi-core"
 version = "0.3.6"
 dependencies = [
@@ -4825,6 +4838,7 @@ name = "studio-lokalsi"
 version = "0.3.6"
 dependencies = [
  "lokalsi-api-gateway",
+ "lokalsi-artifact-player",
  "lokalsi-core",
  "lokalsi-engines",
  "lokalsi-hwprobe",

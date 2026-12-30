@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "check_permissions",
     "request_permissions",
     "print_pdf",
+    // A page with scripts in the sealed player (ADR 0073).
+    "run_artifact",
     // The page's result of a tool the model called (ADR 0050).
     "tool_result",
     // What was shared with "Podsumuj w lokalnym AI" (ADR 0054).

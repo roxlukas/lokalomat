@@ -22,7 +22,7 @@
   const parts = $derived(artifacts.length ? segments(content, artifacts) : null);
   /** The phone saves through the system dialog and prints through Android (ADR 0049). */
   const actions: ArtifactActions = inApp
-    ? { saveText: api.saveText, printPdf: local.printPdf, describe }
+    ? { saveText: api.saveText, printPdf: local.printPdf, run: local.runArtifact, describe }
     : { describe };
 
   function show(a: Artifact) {

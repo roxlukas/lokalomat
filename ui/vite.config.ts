@@ -3,9 +3,13 @@ import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 // Tauri expects a fixed dev port and no screen clearing (keeps Rust errors visible).
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
-  resolve: { alias: { '@edition': '/src/edition/free.ts' } },
+  resolve: {
+    alias: { '@edition': '/src/edition/free.ts' },
+    // Tests that mount a component need Svelte's browser build, not the server one.
+    ...(mode === 'test' ? { conditions: ['browser'] } : {}),
+  },
   clearScreen: false,
   server: {
     port: 5173,
@@ -26,4 +30,4 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     environment: 'node',
   },
-});
+}));

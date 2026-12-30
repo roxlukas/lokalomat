@@ -668,6 +668,7 @@
     "key_not_stored": "Tego klucza nie ma w magazynie systemu. Utwórz nowy klucz.",
     "claude_missing": "Nie znaleziono Claude Code na tym komputerze.",
     "bridge_missing": "Mostu nie ma w tej wersji. Użyj połączenia HTTP.",
+    "artifact_run_failed": "Nie udało się uruchomić programu z dokumentu.",
     "claude_failed": "Claude Code nie dodał Lubito. Skopiuj polecenie i wklej je w terminalu.",
     "preset_name": "Nazwa presetu jest pusta albo już zajęta."
   },
@@ -1157,7 +1158,9 @@
       "model_not_installed": "Najpierw pobierz model.",
       "model_not_synced": "Ten model nie jest jeszcze dostępny.",
       "local_failed": "Model nie mógł odpowiedzieć.",
-      "local_load_failed": "Model nie wystartował. Może być za duży dla tego urządzenia."
+      "local_load_failed": "Model nie wystartował. Może być za duży dla tego urządzenia.",
+      "artifact_run_failed": "Nie udało się uruchomić programu z dokumentu.",
+      "artifact_old_android": "Programy z dokumentów wymagają Androida 11 lub nowszego."
     },
     "model": {
       "label": "Model",
@@ -1338,7 +1341,14 @@
       "version": "Wersja {n} z {total}",
       "versionShort": "wersja {n}",
       "fullScreen": "Pełny ekran",
-      "beside": "Obok czatu"
+      "beside": "Obok czatu",
+      "run": "Uruchom",
+      "stop": "Zatrzymaj",
+      "hasProgram": "Ten dokument zawiera program.",
+      "runHint": "Program działa osobno, bez internetu i bez dostępu do Twoich danych.",
+      "running": "Program działa.",
+      "needsInternet": "Ten program pobiera coś z internetu, więc może nie działać.",
+      "runTitle": "Lubito, program z czatu: {title}"
     },
     "consent": {
       "title": "Pozwolić modelowi użyć narzędzia?",

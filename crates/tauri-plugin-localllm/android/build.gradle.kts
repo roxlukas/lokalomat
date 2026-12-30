@@ -32,5 +32,7 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.core:core-ktx:1.9.0")
+    // ActivityResult of the artifact player (ADR 0073); the version the app uses.
+    implementation("androidx.activity:activity-ktx:1.10.1")
     implementation(project(":tauri-android"))
 }

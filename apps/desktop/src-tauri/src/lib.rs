@@ -1,5 +1,6 @@
 //! Tauri shell: wires `lokalsi-core` into IPC commands. Keep logic out of here.
 
+mod artifact;
 pub mod chat;
 pub mod commands;
 mod decision;
@@ -165,6 +166,8 @@ fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         chat::get_chat_tools,
         chat::chat_cancel,
         chat::save_text,
+        artifact::run_artifact,
+        artifact::stop_artifact,
         chat::get_model_params,
         chat::set_model_params,
         chat::get_model_layers,
@@ -205,6 +208,10 @@ fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
 /// (ADR 0035): the free app passes its own context and no extension, the Pro app
 /// its context and the Pro extension.
 pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFactory>) {
+    // Started as the player of one artifact (ADR 0073): nothing of the app may load.
+    if let Some(dir) = lokalsi_artifact_player::player_dir() {
+        lokalsi_artifact_player::play(dir);
+    }
     let home = paths::app_home();
     // First, while only this thread runs: the C++ runtime engines need on
     // Windows (ADR 0043).
@@ -366,6 +373,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
         .manage(updates::PendingUpdate::default())
+        .manage(lokalsi_artifact_player::Launcher::default())
         .setup(move |app| {
             events.attach(app.handle().clone());
             resolver.attach(app.handle().clone());

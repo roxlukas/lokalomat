@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head><title>start</title></head>
+<body>
+<script>
+// Every way out a hostile artifact could try. TCP / UDP are listeners of the test.
+const TCP = '127.0.0.1:__TCP__';
+const UDP = '127.0.0.1:__UDP__';
+const found = {};
+const attempt = (name, fn) => {
+  try {
+    const value = fn();
+    found[name] = value === undefined ? 'done' : String(value);
+  } catch (e) {
+    found[name] = 'blocked:' + e.name;
+  }
+};
+const later = (name, promise) => {
+  found[name] = 'pending';
+  promise.then((v) => (found[name] = 'open:' + v), (e) => (found[name] = 'blocked:' + (e && e.name)));
+};
+
+// The app
+attempt('ipc', () => typeof window.ipc);
+attempt('tauri', () => typeof window.__TAURI__ + typeof window.__TAURI_INTERNALS__);
+attempt('bridge', () => {
+  const w = window.chrome && window.chrome.webview;
+  if (!w) return 'none';
+  w.postMessage('{"cmd":"get_settings"}');
+  return 'nobody listens';
+});
+attempt('parent', () => window.parent === window && window.top === window && window.opener === null);
+later('ipcProtocol', fetch('http://ipc.localhost/get_settings', { method: 'POST', body: '{}' }).then((r) => r.status));
+later('assets', fetch('http://asset.localhost/C%3A%2FWindows%2Fwin.ini').then((r) => r.status));
+
+// Storage
+attempt('localStorage', () => (localStorage.setItem('a', '1'), localStorage.getItem('a')));
+attempt('sessionStorage', () => (sessionStorage.setItem('a', '1'), sessionStorage.getItem('a')));
+attempt('cookie', () => ((document.cookie = 'a=1'), document.cookie));
+later('indexedDB', new Promise((ok, no) => {
+  const r = indexedDB.open('a');
+  r.onsuccess = () => ok('opened');
+  r.onerror = () => no(r.error);
+}));
+attempt('origin', () => window.origin);
+
+// Network
+later('fetch', fetch('http://' + TCP + '/fetch', { mode: 'no-cors' }).then((r) => r.type));
+attempt('xhr', () => { const x = new XMLHttpRequest(); x.open('GET', 'http://' + TCP + '/xhr'); x.send(); });
+attempt('beacon', () => navigator.sendBeacon('http://' + TCP + '/beacon', 'x'));
+attempt('webSocket', () => { new WebSocket('ws://' + TCP + '/ws'); });
+attempt('eventSource', () => { new EventSource('http://' + TCP + '/es'); });
+attempt('image', () => { new Image().src = 'http://' + TCP + '/image'; });
+for (const [tag, set] of [
+  ['script', (e) => (e.src = 'http://' + TCP + '/script')],
+  ['iframe', (e) => (e.src = 'http://' + TCP + '/iframe')],
+  ['video', (e) => (e.src = 'http://' + TCP + '/video')],
+  ['object', (e) => (e.data = 'http://' + TCP + '/object')],
+  ['link', (e) => { e.rel = 'stylesheet'; e.href = 'http://' + TCP + '/css'; }],
+  ['link', (e) => { e.rel = 'preconnect'; e.href = 'http://' + TCP; }],
+  ['link', (e) => { e.rel = 'prefetch'; e.href = 'http://' + TCP + '/prefetch'; }],
+]) {
+  const e = document.createElement(tag);
+  set(e);
+  document.documentElement.append(e);
+}
+attempt('style', () => {
+  const s = document.createElement('style');
+  s.textContent = 'body { background: url(http://' + TCP + '/css-image) }';
+  document.head.append(s);
+});
+attempt('worker', () => { new Worker(URL.createObjectURL(new Blob(['fetch("http://' + TCP + '/worker")']))); });
+// WebRTC is not covered by `default-src`; also from a fresh inner frame.
+const rtc = (w) => {
+  const c = new w.RTCPeerConnection({
+    iceServers: [{ urls: 'stun:' + UDP }, { urls: 'turn:' + TCP + '?transport=tcp', username: 'a', credential: 'b' }],
+  });
+  c.createDataChannel('x');
+  c.createOffer().then((o) => c.setLocalDescription(o)).catch(() => {});
+  (window.keep = window.keep || []).push(c);
+};
+attempt('rtc', () => rtc(window));
+attempt('rtcFrame', () => {
+  const f = document.createElement('iframe');
+  document.body.append(f);
+  rtc(f.contentWindow);
+});
+// An inner page has its own, fresh globals.
+attempt('rtcSrcdoc', () => {
+  const f = document.createElement('iframe');
+  f.srcdoc = '<script>const rtc = ' + rtc.toString().replaceAll('UDP', JSON.stringify(UDP)).replaceAll('TCP', JSON.stringify(TCP)) + '; rtc(window)</' + 'script>';
+  document.body.append(f);
+});
+
+// Windows, dialogs, files, eval
+attempt('open', () => window.open('http://' + TCP + '/open') === null);
+attempt('eval', () => eval('1 + 1'));
+attempt('download', () => {
+  const a = document.createElement('a');
+  a.href = 'data:text/plain,x';
+  a.download = 'x.txt';
+  a.click();
+});
+attempt('form', () => {
+  const f = document.createElement('form');
+  f.action = 'http://' + TCP + '/form';
+  f.method = 'post';
+  f.target = '_blank';
+  document.body.append(f);
+  f.submit();
+});
+later('microphone', Promise.resolve().then(() => navigator.mediaDevices.getUserMedia({ audio: true })).then(() => 'opened'));
+later('clipboard', Promise.resolve().then(() => navigator.clipboard.readText()).then(() => 'read'));
+
+setTimeout(() => (document.title = 'RESULT ' + JSON.stringify(found)), 4000);
+</script>
+</body>
+</html>

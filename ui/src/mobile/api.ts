@@ -232,6 +232,8 @@ const KNOWN = [
   'model_not_synced',
   'local_failed',
   'local_load_failed',
+  'artifact_run_failed',
+  'artifact_old_android',
 ];
 
 const OFFLINE = ['unreachable', 'local_network', 'timeout', 'connection', 'tls'];

@@ -24,6 +24,7 @@ tracing.workspace = true
 lokalsi-core.workspace = true
 lokalsi-hwprobe.workspace = true
 lokalsi-engines.workspace = true
+lokalsi-artifact-player.workspace = true
 lokalsi-api-gateway = { workspace = true, features = ["server"] }
 tokio-util.workspace = true
 tokio.workspace = true
