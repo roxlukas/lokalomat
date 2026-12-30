@@ -271,7 +271,7 @@ impl DownloadTracker {
             self.done += self.announced.get(name).copied().unwrap_or(0);
         }
         let total: u64 = self.announced.values().sum();
-        (total > 0).then(|| self.done as f64 / total as f64)
+        (total > 0).then_some(self.done as f64 / total as f64)
     }
 }
 
