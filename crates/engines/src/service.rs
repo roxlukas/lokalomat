@@ -598,7 +598,7 @@ pub struct EngineService {
     profile: Mutex<Option<lokalsi_hwprobe::HardwareProfile>>,
     /// MCP tools for the chat (set by the app).
     tool_host: Mutex<Option<Arc<dyn ToolHost>>>,
-    /// The image mode of the edition, for the `image_create` tool (ADR 0071).
+    /// The image mode, for the `image_create` tool (ADR 0071).
     image_maker: Mutex<Option<Arc<dyn ImageMaker>>>,
     /// Tool calls waiting for the user's consent.
     consents: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Decision>>>,
@@ -1726,7 +1726,7 @@ impl EngineService {
         // output turns the tools off for this chat (ADR 0044).
         let structured = params.response_format.is_some();
         let can_call = model.supports_tools && !structured;
-        // Pictures need an edition with an image mode and an installed image model.
+        // Pictures need an image mode and an installed image model.
         let image_maker = self.image_maker().filter(|m| m.ready());
         let mut tools: Vec<ToolDef> = if can_call {
             builtin::defs(&builtin::BuiltinTools {
@@ -2507,7 +2507,7 @@ impl EngineService {
             .clone()
     }
 
-    /// The edition's image mode (ADR 0071). The maker usually holds the app's runner and
+    /// The image mode (ADR 0071). The maker usually holds the app's runner and
     /// with it this service: both live as long as the app.
     pub fn set_image_maker(&self, maker: Arc<dyn ImageMaker>) {
         *self.image_maker.lock().unwrap_or_else(|p| p.into_inner()) = Some(maker);
@@ -2520,7 +2520,7 @@ impl EngineService {
             .clone()
     }
 
-    /// The chat may offer `image_create`: the edition makes images and a model is there.
+    /// The chat may offer `image_create`: there is an image mode and a model for it.
     pub fn image_ready(&self) -> bool {
         self.image_maker().is_some_and(|m| m.ready())
     }

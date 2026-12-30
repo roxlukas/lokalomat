@@ -176,7 +176,7 @@ Still to test:
 ### 5. Testing and delivery
 
 - The Pixel 8a is not available now: phone builds go to the owner through the Play
-  internal testing track (AAB in `E:\Nextcloud\Lokalomat-Play`), adb tests when the owner
+  internal testing track (AAB in the owner's folder), adb tests when the owner
   connects the phone.
 - Small PRs against `main`:
   1. this ADR;

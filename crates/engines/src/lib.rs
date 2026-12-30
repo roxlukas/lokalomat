@@ -1,7 +1,7 @@
 //! Engine adapters (PRD §4.3): llama.cpp (chat server), the engine installer,
 //! the VRAM scheduler and the job queue. The media engines (whisper.cpp,
 //! stable-diffusion.cpp, the Python workers) are in `lokalsi-engines-media`
-//! (Pro edition, ADR 0035).
+//!.
 
 pub mod activity;
 pub mod builtin;

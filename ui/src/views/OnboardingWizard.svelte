@@ -280,6 +280,7 @@
       {:else}
         <h1 id="wizard-heading" tabindex="-1" bind:this={heading}>{t('wizard.start.title')}</h1>
         <p class="lead">{chosenPicks.length ? t('wizard.start.body', { count: chosenPicks.length, size: formatBytes(totalBytes, getLocale()) }) : t('wizard.start.nothing')}</p>
+        <p class="muted small">{t('about.signature')}</p>
       {/if}
 
       {#if error}<p class="note note-error" role="alert">{error}</p>{/if}

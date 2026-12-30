@@ -4,7 +4,6 @@
 
 mod device;
 mod images;
-mod launcher;
 mod phone_llm;
 mod store;
 
@@ -115,12 +114,6 @@ fn status_of(state: &AppState) -> Status {
 #[tauri::command]
 fn device_name() -> Option<String> {
     device::read()
-}
-
-/// Launcher icon: gold when the paired computer runs Lokalomat Pro, else purple.
-#[tauri::command]
-fn launcher_icon(pro: bool) {
-    launcher::set(pro);
 }
 
 #[tauri::command]
@@ -376,7 +369,7 @@ async fn chat_stream(
     Ok(())
 }
 
-/// MCP tools of the paired computer (Pro, ADR 0051); empty from a free computer.
+/// MCP tools of the paired computer (ADR 0051); empty from an older computer.
 #[tauri::command]
 async fn mcp_tools(state: State<'_, AppState>) -> Res<Vec<RemoteTool>> {
     let tools = state.connection()?.tools().await?;
@@ -709,7 +702,6 @@ pub fn run() {
             phone_llm::phone_model_delete,
             phone_llm::phone_model_path,
             device_name,
-            launcher_icon,
             computers,
             computer_select,
             computer_remove,

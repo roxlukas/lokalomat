@@ -1,0 +1,12 @@
+{
+  "name": "@lokalsi/e2e",
+  "private": true,
+  "version": "0.4.0",
+  "scripts": {
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.65.1"
+  }
+}

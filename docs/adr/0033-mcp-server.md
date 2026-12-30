@@ -68,7 +68,7 @@ program (stdio) or reach them over HTTP (Streamable HTTP). The existing MCP crat
   every tool, `isError` for bad arguments, files private to their key, resources list and
   read, the log has one line per call and no content. The bridge has tests against a fake
   server (answers, notifications, wrong key, app not running).
-- Real engines: NIAGARA (RTX 3090), `m7_mcp_server` driven through the `lokalomat-mcp` bridge
+- Real engines: the main test PC (RTX 3090), `m7_mcp_server` driven through the `lokalomat-mcp` bridge
   (the way Claude Code starts a server), 12 of 12 checks passed: a wrong key got an error
   for the request; `initialize` and the nine tools; `list_models` (chat, decision, image,
   stt, tts); `chat` ("Warszawa.", 68 s on the first call, which loaded the model); `speak`

@@ -281,13 +281,6 @@ impl Catalog {
         Self::parse(CATALOG_JSON)
     }
 
-    /// Keeps only the models of `allowed` kinds: an edition offers the models of the
-    /// modes it has (ADR 0035). The shipped catalog is the large list; the free
-    /// edition filters it when the app starts.
-    pub fn retain_modalities(&mut self, allowed: &[Modality]) {
-        self.models.retain(|m| allowed.contains(&m.modality));
-    }
-
     pub fn parse(json: &str) -> Result<Self, CatalogError> {
         let catalog: Catalog = serde_json::from_str(json)?;
         if catalog.version != SCHEMA_VERSION {

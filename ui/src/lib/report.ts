@@ -9,21 +9,20 @@ export const MAX_MAILTO_LENGTH = 1800;
 export interface ReportInput {
   description: string;
   reply?: string;
-  edition: 'free' | 'pro';
   version: string;
   system?: string;
   attachSystem: boolean;
 }
 
-export function reportSubject(edition: 'free' | 'pro', version: string): string {
-  return `[Lubito ${edition === 'pro' ? 'Pro ' : ''}${version}] Problem report`;
+export function reportSubject(version: string): string {
+  return `[Lubito ${version}] Problem report`;
 }
 
 export function reportBody(i: ReportInput): string {
   const lines = [i.description.trim(), ''];
   if (i.reply?.trim()) lines.push(`Reply to: ${i.reply.trim()}`);
   if (i.attachSystem) {
-    lines.push('--', `Lubito ${i.edition === 'pro' ? 'Pro ' : ''}${i.version}`);
+    lines.push('--', `Lubito ${i.version}`);
     if (i.system) lines.push(i.system);
   }
   return lines.join('\n');
@@ -31,7 +30,7 @@ export function reportBody(i: ReportInput): string {
 
 /** The mailto link and whether the text had to be shortened to fit. */
 export function reportMailto(i: ReportInput): { url: string; truncated: boolean } {
-  const subject = reportSubject(i.edition, i.version);
+  const subject = reportSubject(i.version);
   const build = (body: string) =>
     `mailto:${REPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   let body = reportBody(i);

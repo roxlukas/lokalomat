@@ -1,5 +1,5 @@
 //! Pictures made by the chat model (`image_create`, ADR 0071). The free crates do not
-//! make images: an edition with an image mode plugs in an [`ImageMaker`]
+//! make images: the image mode plugs in an [`ImageMaker`]
 //! ([`crate::service::EngineService::set_image_maker`]); without one the chat has no
 //! such tool.
 //!
@@ -28,7 +28,7 @@ const POLL: Duration = Duration::from_millis(500);
 /// Progress is published in steps of this size: every update sends the whole message.
 const PROGRESS_STEP: f64 = 0.1;
 
-/// The image mode of the running edition.
+/// The image mode.
 pub trait ImageMaker: Send + Sync + 'static {
     /// An image model is installed: the chat may offer the tool.
     fn ready(&self) -> bool;

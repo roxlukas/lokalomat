@@ -104,7 +104,7 @@ and one task "create hello.txt with the word Lokalomat", run non-interactively. 
 test the home folder pointed into the test folder, so Droid's settings change landed
 there.
 
-NIAGARA (Windows 11, RTX 3090), Qwen3.5 9B Q6_K. The server now loads it with **65,536
+the main test PC (Windows 11, RTX 3090), Qwen3.5 9B Q6_K. The server now loads it with **65,536
 tokens** (it was 32,768):
 
 | Agent | Install | Task | Result |
@@ -144,7 +144,7 @@ OpenClaw". The prompt was 16,562 tokens of OpenClaw's own instructions and tools
 is why it needs a long window. The first answer took 2 min 13 s, of which 125 s was
 loading the model.
 
-srwpodbiurkiem2 (Windows 10, RTX 2070 8 GB, 16 GB RAM), Qwen3.5 9B Q4_K_M, 900 s limit.
+the RTX 2070 PC (Windows 10, RTX 2070 8 GB, 16 GB RAM), Qwen3.5 9B Q4_K_M, 900 s limit.
 The server loaded the model with only **16,384 tokens** (the 8 GB card cannot hold a
 longer window):
 

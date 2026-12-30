@@ -1,0 +1,47 @@
+[project]
+name = "lokalsi-tts"
+version = "0.1.0"
+description = "Lubito AI Studio speech and music worker (FastAPI): Piper, Chatterbox Multilingual, ACE-Step 1.5"
+requires-python = ">=3.11,<3.12"
+license = "MIT"
+authors = [{ name = "Łukasz Poźniak, AI Transformation" }]
+dependencies = [
+    "fastapi==0.162.5",
+    "uvicorn==0.54.0",
+    "numpy>=1.24,<2.0",
+    "lameenc==1.9.0",
+]
+
+# One environment per extra (ADR 0018): `piper` has no PyTorch and installs in
+# seconds; `chatterbox` brings PyTorch. Versions are pinned for repeatable
+# installs; the app passes `--torch-backend` for the right CUDA/CPU build.
+[project.optional-dependencies]
+piper = ["piper-tts==1.8.0"]
+chatterbox = [
+    # V3 multilingual is only on GitHub (PyPI 0.1.7 predates it); pinned commit.
+    "chatterbox-tts @ https://github.com/resemble-ai/chatterbox/archive/ab55923c27757c90cfcc407baa57dc25a7d25217.tar.gz",
+    "torch==2.6.0",
+    "torchaudio==2.6.0",
+    # Perth (watermark) imports pkg_resources, which uv's bare environments lack.
+    "setuptools==80.9.0",
+]
+# Songs (ADR 0022): ACE-Step 1.5 is only on GitHub; pinned commit. Its UI and
+# training packages are dropped in `overrides-ace-step.txt`.
+ace-step = [
+    "ace-step @ https://github.com/ace-step/ACE-Step-1.5/archive/ca1e85fe9430179831e6bc6be790c332190a3866.tar.gz",
+]
+
+[project.scripts]
+lokalsi-tts = "lokalsi_tts.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["lokalsi_tts", "lokalsi_tts.adapters"]
+
+[tool.uv]
+# chatterbox-tts on GitHub depends on Perth via git; the same release is on PyPI,
+# so no git client is needed on the user's computer.
+override-dependencies = ["resemble-perth==1.0.1"]

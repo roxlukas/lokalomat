@@ -36,7 +36,7 @@ transcription through the app's modes. The agent API reuses both.
 
 ## Verification
 
-NIAGARA (RTX 3090), clean folder on drive E, `m6_media_server` with Piper (speech),
+the main test PC (RTX 3090), clean folder on drive E, `m6_media_server` with Piper (speech),
 Whisper tiny (transcription) and FLUX.2 klein 4B Q4_0 (image):
 
 - Unit tests (fake backend): the key is checked on every endpoint; image `n`, `size` and the

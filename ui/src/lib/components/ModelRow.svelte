@@ -18,6 +18,8 @@
   import SpeedBadge from './SpeedBadge.svelte';
   import LicenseBadge from './LicenseBadge.svelte';
   import ProgressBar from './ProgressBar.svelte';
+  import GuideLink from './GuideLink.svelte';
+  import { guideForModel } from '../guides';
 
   let {
     model,
@@ -39,6 +41,7 @@
   let primary = $derived(primaryVariant(model));
   /** The program the model belongs to (ADR 0069): its files stay as they are. */
   let app = $derived(model.external ? EXTERNAL_NAMES[model.external.source] : '');
+  let guide = $derived(guideForModel(model));
   let problem = $derived(model.external?.problem ?? null);
   /** Green row: ready to use. A model that cannot run stays grey, also when its file is on the disk. */
   let ready = $derived(isInstalled(model) && !problem);
@@ -305,6 +308,7 @@
           </div>
         {/if}
       </dl>
+      {#if guide}<GuideLink {guide} />{/if}
 
       {#if settings.value.expert && !problem}
       <table class="variants">

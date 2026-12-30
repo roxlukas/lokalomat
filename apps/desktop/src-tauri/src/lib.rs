@@ -12,10 +12,11 @@ pub mod models;
 mod network;
 pub mod resolve;
 pub mod server;
+mod studio;
 mod updates;
 pub mod vcrt;
 
-pub use ext::{ExtContext, Extension, ExtensionFactory, NoExtension};
+pub use ext::{ExtContext, Extension};
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -55,14 +56,14 @@ pub struct AppState {
     pub llm: Arc<EngineService>,
     /// VRAM scheduler: memory budget, resident models, running jobs (M3).
     pub scheduler: Arc<Scheduler>,
-    /// The job queue: decisions run on it, and so do the Pro media jobs.
+    /// The job queue: decisions run on it, and so do the media jobs.
     pub queue: Arc<JobQueue>,
     pub events: Arc<events::TauriEvents>,
     /// Model choice for pipelines and the phone (same rules as the Workshop).
     pub resolver: Arc<resolve::DesktopResolver>,
-    /// Runs one mode to completion (chat and decisions; the Pro edition adds the media modes).
+    /// Runs one mode to completion (chat and decisions; `studio` adds the media modes).
     pub modes: Arc<ModeRunner>,
-    /// What the edition adds (ADR 0035).
+    /// Media modes, MCP, agents and automations ([`studio`]).
     pub ext: Arc<dyn Extension>,
     /// LAN gateway for paired phones; `None` while sharing is off.
     pub gateway: tauri::async_runtime::Mutex<Option<lokalsi_api_gateway::server::Gateway>>,
@@ -112,13 +113,12 @@ fn fatal(what: &str, error: &dyn std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
-/// The IPC commands of the free app.
-fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+/// The IPC commands of the shell; those of [`studio`] are in its own list.
+fn core_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         commands::get_settings,
         commands::update_settings,
         commands::get_app_info,
-        commands::get_edition,
         updates::check_update,
         updates::install_update,
         commands::log_from_ui,
@@ -204,10 +204,8 @@ fn free_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
     ]
 }
 
-/// Runs the app with the Tauri configuration and the extension of an edition
-/// (ADR 0035): the free app passes its own context and no extension, the Pro app
-/// its context and the Pro extension.
-pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFactory>) {
+/// Runs the app with its Tauri configuration.
+pub fn run(context: tauri::Context<tauri::Wry>) {
     // Started as the player of one artifact (ADR 0073): nothing of the app may load.
     if let Some(dir) = lokalsi_artifact_player::player_dir() {
         lokalsi_artifact_player::play(dir);
@@ -257,7 +255,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
         Ok(db) => Arc::new(db),
         Err(e) => fatal("cannot open the database", &e),
     };
-    let mut catalog = match Catalog::embedded() {
+    let catalog = match Catalog::embedded() {
         Ok(c) => c,
         Err(e) => fatal("the built-in model catalog is invalid", &e),
     };
@@ -314,31 +312,20 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
         Arc::clone(&llm),
         resolver.clone(),
     );
-    let ext: Arc<dyn Extension> = match factory {
-        Some(build) => build(&ExtContext {
-            db: db.clone(),
-            events: events.clone(),
-            llm: Arc::clone(&llm),
-            scheduler: Arc::clone(&scheduler),
-            queue: Arc::clone(&queue),
-            modes: Arc::clone(&modes),
-            resolver: resolver.clone(),
-            home: home.clone(),
-            data_root: data_root.clone(),
-            logs_dir: paths::logs_dir(&home),
-        }),
-        None => Arc::new(NoExtension),
-    };
+    let ext: Arc<dyn Extension> = studio::build(&ExtContext {
+        db: db.clone(),
+        events: events.clone(),
+        llm: Arc::clone(&llm),
+        scheduler: Arc::clone(&scheduler),
+        queue: Arc::clone(&queue),
+        modes: Arc::clone(&modes),
+        resolver: resolver.clone(),
+        home: home.clone(),
+        data_root: data_root.clone(),
+        logs_dir: paths::logs_dir(&home),
+    });
 
-    // The shipped catalog is the large list; each edition offers the kinds of models of its modes.
-    let listed = catalog.models.len();
-    catalog.retain_modalities(ext.modalities());
-    tracing::info!(
-        models = catalog.models.len(),
-        of = listed,
-        edition = ?ext.edition(),
-        "model catalog loaded"
-    );
+    tracing::info!(models = catalog.models.len(), "model catalog loaded");
 
     let state = AppState {
         home,
@@ -399,7 +386,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
             if resolve::has_model(&state, Modality::Decision) {
                 chat::ensure_chat_engine(app.handle());
             }
-            // The edition's own start-up work (Pro: result folders, engines, MCP).
+            // Result folders, media engines, MCP.
             state.ext.setup(app.handle());
             if state.hardware().is_none() {
                 let handle = app.handle().clone();
@@ -412,13 +399,13 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
             Ok(())
         })
         .invoke_handler({
-            let free = free_handler();
+            let core = core_handler();
             move |invoke| {
-                // Commands of the edition (Pro) go to its extension.
+                // Commands of `studio` go to its own handler.
                 if ext_for_handler.handles(invoke.message.command()) {
                     ext_for_handler.invoke(invoke)
                 } else {
-                    free(invoke)
+                    core(invoke)
                 }
             }
         })
@@ -438,7 +425,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, factory: Option<ExtensionFa
             tauri::async_runtime::block_on(state.modes.decider().stop_server());
             tauri::async_runtime::block_on(network::stop_gateway(&state));
             tauri::async_runtime::block_on(server::stop_server(&state));
-            // What the edition started (Pro: speech workers, MCP servers, agent helpers).
+            // Speech workers, MCP servers, agent helpers.
             state.ext.exit();
             tracing::info!("Lubito AI Studio stopped");
         }

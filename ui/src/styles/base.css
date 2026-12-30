@@ -34,7 +34,6 @@ p {
   margin: 0;
 }
 
-/* Display headings use Caviar Dreams like the AI Transformation site. */
 h1 {
   font-family: var(--font-display);
   font-weight: 700;

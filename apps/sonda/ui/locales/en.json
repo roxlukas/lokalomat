@@ -1,0 +1,91 @@
+{
+  "app": {
+    "title": "Lokalomat Sonda",
+    "tagline": "Checks whether Lubito will run on this computer."
+  },
+  "start": {
+    "button": "Check this computer",
+    "note": "The test takes a few seconds. It downloads and sends nothing."
+  },
+  "progress": {
+    "title": "Checking this computer…"
+  },
+  "steps": {
+    "hardware": "Hardware",
+    "memory": "Memory",
+    "processor": "Processor",
+    "graphics": "Graphics card",
+    "verdict": "Result"
+  },
+  "overall": {
+    "runs_well": "Lubito will run well on this computer.",
+    "runs": "Lubito will run on this computer.",
+    "wont_run": "This computer is too weak for Lubito.",
+    "unsupported": "This system is not supported.",
+    "missing": "Won't run: {modes}."
+  },
+  "verdict": {
+    "runs": "runs",
+    "slow": "runs slowly",
+    "wont_run": "won't run"
+  },
+  "mode": {
+    "chat": "Chat",
+    "agents": "Assistant with tools",
+    "images": "Images",
+    "transcription": "Speech to text",
+    "speech": "Reading aloud",
+    "music": "Songs"
+  },
+  "reason": {
+    "on_gpu": "On the graphics card.",
+    "partly_on_gpu": "Partly on the graphics card.",
+    "on_cpu": "On the processor.",
+    "not_enough_memory": "Not enough memory.",
+    "gpu_memory_too_small": "Not enough memory on the graphics card.",
+    "needs_gpu": "Needs a stronger graphics card.",
+    "weak_gpu": "The graphics card is too weak.",
+    "no_avx2": "The processor is too old.",
+    "slow_cpu": "The processor is too slow.",
+    "unsupported": "This system is not supported."
+  },
+  "warning": {
+    "low_disk": "Only {free} GB left on the disk; models need more.",
+    "gpu_busy": "Other programs are using the graphics card. Close them and check again.",
+    "estimated": "Some measurements failed, so the result is approximate."
+  },
+  "actions": {
+    "get": "Get Lubito",
+    "copy": "Copy result",
+    "copied": "Copied",
+    "again": "Check again"
+  },
+  "details": {
+    "title": "Details",
+    "computer": "Computer",
+    "measured": "Measurements",
+    "system": "System",
+    "cpu": "Processor",
+    "cores": "{cores} cores",
+    "ram": "Memory",
+    "gpu": "Graphics card",
+    "integrated": "integrated",
+    "disk": "Free space",
+    "ram_speed": "Memory speed",
+    "cpu_speed": "Processor power",
+    "gpu_speed": "Graphics memory speed",
+    "gpu_compute": "Graphics power",
+    "time": "Test time",
+    "none": "none",
+    "model": "Model: {model}"
+  },
+  "unit": {
+    "tokens_per_second": "{value} tok/s",
+    "realtime": "{value}× recording speed",
+    "seconds_per_image": "{value} s per image",
+    "seconds": "{value} s"
+  },
+  "error": {
+    "failed": "The test failed. Please try again."
+  }
+}

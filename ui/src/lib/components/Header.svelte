@@ -1,6 +1,5 @@
 <script lang="ts">
   import BrandMark from './BrandMark.svelte';
-  import { edition } from '../edition.svelte';
   import Search from '@lucide/svelte/icons/search';
   import MemoryStick from '@lucide/svelte/icons/memory-stick';
   import ListChecks from '@lucide/svelte/icons/list-checks';
@@ -48,7 +47,7 @@
 
 <header class="header">
   <div class="brand">
-    <BrandMark pro={edition.loaded && edition.isPro} />
+    <BrandMark />
     <span class="name">{t('app.name')}</span>
   </div>
 

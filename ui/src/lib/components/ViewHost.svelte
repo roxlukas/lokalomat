@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Component } from 'svelte';
-  import type { Loader } from '../edition/registry';
+  import type { Loader } from '../registry';
 
   /** Loads a component (a registered view or tab) and shows it. */
   let { load }: { load: Loader | undefined } = $props();

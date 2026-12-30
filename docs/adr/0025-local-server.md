@@ -78,7 +78,7 @@ Agents need standard clients (OpenAI SDKs, LiteLLM, the AI SDK) to work unchange
 
 ## Measurements
 
-`crates/api-gateway/examples/m5c_server.rs` on 2026-11-17, NIAGARA (Windows 11, RTX 3090,
+`crates/api-gateway/examples/m5c_server.rs` on 2026-11-17, the main test PC (Windows 11, RTX 3090,
 llama.cpp b12110 CUDA 13), a clean folder, Qwen3.5 4B Q4_K_M + Basal 2.0 mini Q8_0:
 
 | Check | Result |
@@ -95,7 +95,7 @@ llama.cpp b12110 CUDA 13), a clean folder, Qwen3.5 4B Q4_K_M + Basal 2.0 mini Q8
 The same example on the other two lab machines (fresh folders, llama.cpp installed by
 itself):
 
-| Check | srwpodbiurkiem2 (Windows 10, RTX 2070 8 GB) | NUC (Ubuntu 24.04, no GPU, Vulkan iGPU) |
+| Check | the RTX 2070 PC (Windows 10, RTX 2070 8 GB) | NUC (Ubuntu 24.04, no GPU, Vulkan iGPU) |
 |---|---|---|
 | No key / models / not on the LAN | ok | ok |
 | First streamed request (install + load) | 200.5 s | 42.8 s (6.7 s on the second run, engine reused) |
@@ -103,7 +103,7 @@ itself):
 | `/v1/systemone`, P(spam) | 0.98 in 1.9 s | 0.98 in 3.9 s |
 | Workshop chat + server request at once | both answered, 76 s | both answered, 364 s; the Workshop answer was empty (the 1 024-token limit went to thinking) |
 
-In the real app (NIAGARA, `npm run tauri dev`, driven through WebView2 CDP), the
+In the real app (the main test PC, `npm run tauri dev`, driven through WebView2 CDP), the
 following worked:
 - switching the server on and creating a key;
 - curl with streaming and a tool call (`{"city":"Gdańsk"}`);

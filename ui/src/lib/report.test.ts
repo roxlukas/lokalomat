@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_MAILTO_LENGTH, REPORT_EMAIL, answerReportMailto, reportBody, reportMailto, reportSubject } from './report';
 
-const base = { description: ' Nie działa czat ', edition: 'free' as const, version: '0.2.1', attachSystem: true, system: 'windows/x86_64' };
+const base = { description: ' Nie działa czat ', version: '0.2.1', attachSystem: true, system: 'windows/x86_64' };
 
 describe('report a problem', () => {
-  it('names the edition in the subject', () => {
-    expect(reportSubject('free', '0.2.1')).toBe('[Lubito 0.2.1] Problem report');
-    expect(reportSubject('pro', '0.2.1')).toBe('[Lubito Pro 0.2.1] Problem report');
+  it('names the version in the subject', () => {
+    expect(reportSubject('0.2.1')).toBe('[Lubito 0.2.1] Problem report');
   });
 
   it('adds system info only when allowed', () => {

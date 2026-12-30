@@ -1,0 +1,91 @@
+{
+  "app": {
+    "title": "Lokalomat Sonda",
+    "tagline": "Sprawdza, czy Lubito pójdzie na tym komputerze."
+  },
+  "start": {
+    "button": "Sprawdź komputer",
+    "note": "Test trwa kilka sekund. Niczego nie pobiera ani nie wysyła."
+  },
+  "progress": {
+    "title": "Sprawdzam komputer…"
+  },
+  "steps": {
+    "hardware": "Sprzęt",
+    "memory": "Pamięć RAM",
+    "processor": "Procesor",
+    "graphics": "Karta graficzna",
+    "verdict": "Wynik"
+  },
+  "overall": {
+    "runs_well": "Lubito będzie dobrze działać na tym komputerze.",
+    "runs": "Lubito pójdzie na tym komputerze.",
+    "wont_run": "Ten komputer jest za słaby na Lubito.",
+    "unsupported": "Ten system nie jest obsługiwany.",
+    "missing": "Nie pójdzie: {modes}."
+  },
+  "verdict": {
+    "runs": "pójdzie",
+    "slow": "pójdzie wolno",
+    "wont_run": "nie pójdzie"
+  },
+  "mode": {
+    "chat": "Czat",
+    "agents": "Asystent z narzędziami",
+    "images": "Obrazy",
+    "transcription": "Zamiana mowy na tekst",
+    "speech": "Czytanie na głos",
+    "music": "Piosenki"
+  },
+  "reason": {
+    "on_gpu": "Na karcie graficznej.",
+    "partly_on_gpu": "Częściowo na karcie graficznej.",
+    "on_cpu": "Na procesorze.",
+    "not_enough_memory": "Za mało pamięci.",
+    "gpu_memory_too_small": "Za mało pamięci na karcie graficznej.",
+    "needs_gpu": "Potrzebna mocniejsza karta graficzna.",
+    "weak_gpu": "Karta graficzna jest za słaba.",
+    "no_avx2": "Procesor jest za stary.",
+    "slow_cpu": "Procesor jest za wolny.",
+    "unsupported": "System nie jest obsługiwany."
+  },
+  "warning": {
+    "low_disk": "Na dysku zostało {free} GB, a modele potrzebują więcej.",
+    "gpu_busy": "Inne programy używają karty graficznej. Zamknij je i sprawdź jeszcze raz.",
+    "estimated": "Część pomiarów się nie udała, więc wynik jest przybliżony."
+  },
+  "actions": {
+    "get": "Pobierz Lubito",
+    "copy": "Kopiuj wynik",
+    "copied": "Skopiowano",
+    "again": "Sprawdź jeszcze raz"
+  },
+  "details": {
+    "title": "Szczegóły",
+    "computer": "Komputer",
+    "measured": "Pomiary",
+    "system": "System",
+    "cpu": "Procesor",
+    "cores": "{cores} rdzeni",
+    "ram": "Pamięć RAM",
+    "gpu": "Karta graficzna",
+    "integrated": "zintegrowana",
+    "disk": "Wolne miejsce",
+    "ram_speed": "Szybkość pamięci RAM",
+    "cpu_speed": "Moc procesora",
+    "gpu_speed": "Szybkość pamięci karty",
+    "gpu_compute": "Moc karty",
+    "time": "Czas testu",
+    "none": "brak",
+    "model": "Model: {model}"
+  },
+  "unit": {
+    "tokens_per_second": "{value} tok/s",
+    "realtime": "{value}× tempo nagrania",
+    "seconds_per_image": "{value} s na obraz",
+    "seconds": "{value} s"
+  },
+  "error": {
+    "failed": "Test się nie udał. Spróbuj jeszcze raz."
+  }
+}

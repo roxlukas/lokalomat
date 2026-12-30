@@ -214,7 +214,6 @@
       modes = info.modes;
       phone.images = info.modes.includes('image');
       phone.expert = info.expert === true;
-      phone.pro = info.pro === true;
       phone.free = info.free === true;
       if (!visible(tab) || locked(tab)) tab = 'chat';
       if (online === false) error = '';
@@ -243,8 +242,6 @@
 
   function onVisibility() {
     if (document.visibilityState === 'visible') void checkShared();
-    // The launcher icon follows the edition; switched in the background so it never interrupts work.
-    if (document.visibilityState === 'hidden') void api.launcherIcon(status?.paired === true && phone.pro).catch(() => {});
     if (!status?.paired || onPhone) return;
     if (document.visibilityState === 'visible') {
       void check();
@@ -270,8 +267,6 @@
 
   async function refreshComputers() {
     computers = await api.computers().catch(() => ({ active: null, list: [] }));
-    // No computer left: back to the free (purple) mark.
-    if (computers.list.length === 0) phone.pro = false;
   }
 
   function finishOnboarding() {
@@ -381,7 +376,7 @@
     const answer = asked.length;
     // A shared item wants a plain summary, not a document (ADR 0054): no tools for it.
     const names: ToolName[] = shared ? [] : ['artifact_create', 'artifact_edit', ...(web ? (['web_fetch'] as const) : []), ...(phone.images && phone.imagesOn ? (['image_create'] as const) : [])];
-    // The computer's MCP tools (Pro, ADR 0051) when the plug button is on.
+    // The computer's MCP tools (ADR 0051) when the plug button is on.
     const mcp = !shared && phone.toolsOn ? await computerTools() : [];
     const note = focusNote(asked, focusId);
     const plain: WireTurn[] = [...(note ? [{ role: 'system' as const, content: note }] : []), ...plainTurns(asked)];
@@ -533,11 +528,11 @@
     return !need || modes.includes(need);
   }
 
-  /** Tabs the free edition of the computer does not have: shown, but greyed out. */
-  const PRO_TABS: Tab[] = ['record', 'voice', 'image', 'music', 'gallery'];
+  /** Tabs a computer with the old free edition (before 0.4) does not have: shown, but greyed out. */
+  const MEDIA_TABS: Tab[] = ['record', 'voice', 'image', 'music', 'gallery'];
 
   function locked(tab: Tab): boolean {
-    return phone.free && PRO_TABS.includes(tab);
+    return phone.free && MEDIA_TABS.includes(tab);
   }
 
   function visible(tab: Tab): boolean {
@@ -594,7 +589,7 @@
         </button>
       </div>
       <div class="brand">
-        <BrandMark size={20} pro={phone.pro} />
+        <BrandMark size={20} />
         <span>{t('app.shortName')}</span>
       </div>
     </header>
@@ -759,7 +754,7 @@
             class:active={tab === id}
             class:locked={locked(id)}
             disabled={locked(id)}
-            title={locked(id) ? t('mobile.proOnly') : undefined}
+            title={locked(id) ? t('mobile.updateComputer') : undefined}
             aria-current={tab === id ? 'page' : undefined}
             onclick={() => choose(id)}
           >

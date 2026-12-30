@@ -1,4 +1,4 @@
-/** Jobs (decisions here, media jobs in the Pro edition) and the memory meter, fed by IPC and events. */
+/** Jobs (decisions and media jobs) and the memory meter, fed by IPC and events. */
 import {
   EVENTS,
   errorMessage,
@@ -56,7 +56,7 @@ class JobsStore {
     }
   }
 
-  /** Adds a job or replaces the one with the same id (also used by the Pro job starters). */
+  /** Adds a job or replaces the one with the same id (also used by the media job starters). */
   upsert(job: Job): void {
     const i = this.list.findIndex((j) => j.id === job.id);
     if (i >= 0) this.list[i] = job;

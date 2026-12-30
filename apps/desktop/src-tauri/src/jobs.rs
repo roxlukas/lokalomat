@@ -1,5 +1,5 @@
-//! Memory meter and the job list: what every edition needs (decisions are jobs
-//! too). Starting jobs of the media modes belongs to the Pro edition.
+//! Memory meter and the job list: (decisions are jobs
+//! too). Starting jobs of the media modes belongs to `studio`.
 
 use lokalsi_core::jobs::{Job, JobFilter, Jobs};
 use lokalsi_engines::scheduler::MemoryStatus;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resetRegistry, registerView } from './edition/registry';
+import { resetRegistry, registerView } from './registry';
 import { DEFAULT_VIEW, parseHash, toHash } from './routes';
 
 const IDS = ['workshop', 'gallery', 'models', 'settings'];
@@ -23,7 +23,7 @@ describe('routes', () => {
     expect(parseHash('#/nope')).toBe(DEFAULT_VIEW);
   });
 
-  it('does not know a view the edition did not register', () => {
+  it('does not know a view nobody registered', () => {
     resetRegistry();
     expect(parseHash('#/gallery')).toBe(DEFAULT_VIEW);
   });

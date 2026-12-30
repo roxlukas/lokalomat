@@ -1,11 +1,10 @@
 import { mount } from 'svelte';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/jetbrains-mono/wght.css';
-import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/base.css';
-// The edition registers its views before the app starts (ADR 0035).
-import '@edition';
+// The views, modes and their start-up work register before the app starts (ADR 0075).
+import './features';
 import App from './App.svelte';
 import { installErrorForwarding } from './lib/errors';
 

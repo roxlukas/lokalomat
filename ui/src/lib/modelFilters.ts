@@ -152,7 +152,7 @@ export function capabilityFits(list: ModelView[]): Record<Capability, CapLevel |
   };
 }
 
-/** The capabilities the catalog has at least one model for (the free edition has no image or speech models). */
+/** The capabilities the catalog has at least one model for. */
 export function offeredCapabilities(list: ModelView[]): Capability[] {
   const has = (pred: (m: ModelView) => boolean) => list.some((m) => !m.custom && pred(m));
   const cloning = (m: ModelView) => m.features.includes('voice_cloning');

@@ -1,6 +1,6 @@
-// The Search view's own source: the chats (ADR 0064). Pro adds the Library.
+// The Search view's own source: the chats (ADR 0064). The Library has its own.
 import { chat } from './chat.svelte';
-import type { SearchHit } from './edition/registry';
+import type { SearchHit } from './registry';
 import { getLocale, t } from './i18n/index.svelte';
 import { ipc } from './ipc';
 import { openMode } from './workshop.svelte';

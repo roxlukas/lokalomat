@@ -24,9 +24,9 @@
             android:name=".MainActivity"
             android:exported="true" />
 
-        <!-- Launcher entries: purple by default, gold once the phone is paired
-             with Lokalomat Pro. Exactly one is enabled at a time; the app
-             switches them (src/launcher.rs). -->
+        <!-- Launcher entries. There were two icons, purple and gold, switched by the
+             app; now both entries have the one gold icon (ADR 0075). Keep both: phones
+             remember which one is enabled, and the shortcut on the home screen points to it. -->
         <activity-alias
             android:name=".LauncherFree"
             android:targetActivity=".MainActivity"
@@ -45,8 +45,8 @@
         <activity-alias
             android:name=".LauncherPro"
             android:targetActivity=".MainActivity"
-            android:icon="@mipmap/ic_launcher_pro"
-            android:roundIcon="@mipmap/ic_launcher_pro_round"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:label="@string/main_activity_title"
             android:enabled="false"
             android:exported="true">

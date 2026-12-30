@@ -45,6 +45,8 @@ export interface AppSettings {
   send_key: SendKey;
   /** Seasonal decoration on the edge of the message box (ADR 0065). */
   seasonal_effects: boolean;
+  /** Links to guides on aitransformation.pl (ADR 0076). */
+  guides: boolean;
   /** Use the models of Ollama and LM Studio on this computer (ADR 0069). */
   external_models: boolean;
   /** Their model folders; null = found automatically. */
@@ -142,9 +144,6 @@ export interface SettingsView {
   effective_log_mode: LogMode;
   log_mode_overridden: boolean;
 }
-
-/** Free open-source Lokalomat or Lokalomat Pro (ADR 0035). */
-export type Edition = 'free' | 'pro';
 
 export interface AppInfo {
   version: string;
@@ -1056,6 +1055,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   update_check: true,
   send_key: 'ctrl_enter',
   seasonal_effects: true,
+  guides: true,
   external_models: true,
   ollama_models_dir: null,
   lmstudio_models_dir: null,
@@ -1104,7 +1104,6 @@ export const ipc = {
   getSettings: () => call<SettingsView>('get_settings'),
   updateSettings: (settings: AppSettings) => call<SettingsView>('update_settings', { settings }),
   getAppInfo: () => call<AppInfo>('get_app_info'),
-  getEdition: () => call<Edition>('get_edition'),
   checkUpdate: () => call<UpdateInfo | null>('check_update'),
   installUpdate: () => call<void>('install_update'),
   logFromUi: (level: LogLevel, message: string, context?: string) =>
@@ -1167,7 +1166,7 @@ export const ipc = {
       tools: tools ?? null,
       images: images?.length ? images : null,
     }),
-  /** Chat tools that depend on the edition and the installed models (ADR 0071). */
+  /** Chat tools that depend on the installed models (ADR 0071). */
   getChatTools: () => call<{ image: boolean }>('get_chat_tools'),
   /** A stored chat image as a `data:` URI (ADR 0054). */
   getChatImage: (file: string) => call<string>('get_chat_image', { file }),

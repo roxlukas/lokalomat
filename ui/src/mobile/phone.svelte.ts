@@ -13,18 +13,9 @@ export interface Reuse {
 
 import type { RemoteTool } from './mcp';
 
-const PRO_KEY = 'lokalomat.phone.pro';
 const TOOLS_KEY = 'lokalomat.phone.computer-tools';
 const IMAGES_KEY = 'lokalomat.phone.chat-images';
 const SEASONAL_KEY = 'lokalomat.phone.seasonal';
-
-function readPro(): boolean {
-  try {
-    return localStorage.getItem(PRO_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
 
 function readFlag(key: string): boolean {
   try {
@@ -45,26 +36,13 @@ function readSeasonal(): boolean {
 class Phone {
   /** The computer is in Expert mode (`/v1/info`): show the same extra settings. */
   expert = $state(false);
-  /** The computer runs Pro: the gold mark. Remembered, so the mark does not flash purple while the app waits for the computer. */
-  #pro = $state(readPro());
-  get pro(): boolean {
-    return this.#pro;
-  }
-  set pro(value: boolean) {
-    this.#pro = value;
-    try {
-      localStorage.setItem(PRO_KEY, value ? '1' : '0');
-    } catch {
-      /* storage can be blocked: the mark then follows the computer each time */
-    }
-  }
-  /** The computer is the free edition: speech, images, songs and the gallery are not there. */
+  /** The computer runs the old free edition (before 0.4): no speech, images, songs or gallery. */
   free = $state(false);
   /** Goes up each time the computer answers after it did not (or was not asked yet): lists fetched while offline load again. */
   link = $state(0);
   /** Settings to put into a screen; the screen clears it once taken. */
   reuse = $state<Reuse | null>(null);
-  /** MCP tools of a Pro computer (ADR 0051); empty with a free one or none paired. */
+  /** MCP tools of the computer (ADR 0051); empty when none is paired. */
   tools = $state<RemoteTool[]>([]);
   /** The models may use the computer's tools (the plug button); off until turned on. */
   #toolsOn = $state(readFlag(TOOLS_KEY));

@@ -1,6 +1,6 @@
 /* Design tokens (PRD §9.5), visual language of aitransformation.pl
    (controlled-ai.html): slate surfaces, purple accent, pill buttons,
-   Caviar Dreams headings, Inter body, JetBrains Mono code.
+   Inter for headings and body, JetBrains Mono for code.
    Colour still carries meaning only: ok / busy / error / warn / info. */
 
 :root {
@@ -21,9 +21,9 @@
   --radius-xl: 24px;
   --radius-pill: 999px;
 
-  /* typography – bundled fonts only, the app works offline (fonts.css) */
+  /* typography – bundled fonts only, the app works offline (@fontsource, imported in main.ts) */
   --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Caviar Dreams', 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-display: 'Inter Variable', Inter, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
   --text-xs: 12px;
   --text-s: 13px;

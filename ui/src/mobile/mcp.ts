@@ -1,5 +1,5 @@
 /**
- * MCP tools of the paired computer on the phone (ADR 0051): a Pro computer lists them at
+ * MCP tools of the paired computer on the phone (ADR 0051): the computer lists them at
  * `GET /v1/tools` and runs them at `POST /v1/tools/call`; a free one has neither (no tools).
  * Tools with the "Ask" policy wait for the user's consent on the phone.
  */

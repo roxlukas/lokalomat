@@ -91,11 +91,6 @@ fn app_info(state: &AppState) -> AppInfo {
 }
 
 #[tauri::command]
-pub fn get_edition(state: State<'_, AppState>) -> lokalsi_core::edition::Edition {
-    state.ext.edition()
-}
-
-#[tauri::command]
 pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
     tracing::debug!(command = "get_app_info");
     app_info(&state)

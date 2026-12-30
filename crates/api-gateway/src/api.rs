@@ -53,13 +53,12 @@ pub struct Info {
     /// (ADR 0037). Older computers do not send it (= Basic).
     #[serde(default)]
     pub expert: bool,
-    /// The computer runs the Pro edition: the phone shows the purple mark.
-    /// Older computers do not send it (= free).
+    /// For phones with an app before 0.4 only: `true` = the computer has every mode
+    /// (then the paid edition; ADR 0075). Newer phones do not read it.
     #[serde(default)]
     pub pro: bool,
-    /// The computer is the free edition: it has no speech, transcription, image,
-    /// song or gallery routes, so the phone greys those tabs out. Older computers
-    /// do not send it (= tabs as before).
+    /// `true` from the free edition before 0.4, which had no speech, transcription,
+    /// image, song or gallery routes: the phone greys those tabs out.
     #[serde(default)]
     pub free: bool,
 }
@@ -417,7 +416,7 @@ pub struct GalleryItem {
     pub params: serde_json::Value,
 }
 
-/// `GET /v1/tools` (Pro, ADR 0051): one MCP tool of the computer the phone may offer to
+/// `GET /v1/tools` (ADR 0051): one MCP tool of the computer the phone may offer to
 /// its models. Tools the computer blocks are left out. A free computer has no such route.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemoteTool {
@@ -439,7 +438,7 @@ pub struct RemoteTool {
     pub server: String,
 }
 
-/// `POST /v1/tools/call` (Pro, ADR 0051).
+/// `POST /v1/tools/call` (ADR 0051).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCallRequest {
     pub name: String,

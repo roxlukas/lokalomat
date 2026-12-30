@@ -8,6 +8,9 @@
 ; data only when its checkbox is ticked, which never happens in silent mode,
 ; and the models and settings live in `Studio Lokalsi`, which no uninstaller
 ; touches.
+;
+; The same way it replaces the old paid edition "Lubito AI Studio Pro" (and its
+; first name "Lokalomat Pro"), whose last update is this app (ADR 0075).
 
 ; Silently uninstall an earlier per-user install named OLDNAME, if there is one.
 !macro LUBITO_REMOVE_OLD_INSTALL OLDNAME
@@ -22,6 +25,7 @@
   ${If} ${FileExists} "$DESKTOP\${OLDNAME}.lnk"
     StrCpy $R6 1
   ${EndIf}
+  StrCpy $R4 0
   ReadRegStr $R7 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLDNAME}" "UninstallString"
   ${If} $R7 != ""
     ; UninstallString is quoted: "C:\...\uninstall.exe".
@@ -34,6 +38,9 @@
     ${If} ${FileExists} "$R7"
       ${If} $R8 != $INSTDIR
         DetailPrint "Removing the earlier ${OLDNAME} from $R8"
+        ${If} ${FileExists} "$R8\lokalomat-mcp.exe"
+          StrCpy $R4 1
+        ${EndIf}
         ; `_?=` makes the uninstaller run in place, so ExecWait really waits.
         ; No /UPDATE: the old uninstaller then removes its own shortcuts.
         ExecWait '"$R7" /S _?=$R8' $R9
@@ -43,6 +50,13 @@
           Delete "$R7"
           RMDir "$R8"
           DeleteRegKey HKCU "Software\${MANUFACTURER}\${OLDNAME}"
+          ; Programs connected through MCP (Claude Code...) start the bridge by its
+          ; full path: leave a copy at the old place, so they keep working.
+          ${If} $R4 = 1
+          ${AndIf} ${FileExists} "$INSTDIR\lokalomat-mcp.exe"
+            CreateDirectory "$R8"
+            CopyFiles /SILENT "$INSTDIR\lokalomat-mcp.exe" "$R8\lokalomat-mcp.exe"
+          ${EndIf}
         ${EndIf}
       ${EndIf}
     ${Else}
@@ -71,4 +85,6 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro LUBITO_REMOVE_OLD_INSTALL "Lokalomat AI Studio"
+  !insertmacro LUBITO_REMOVE_OLD_INSTALL "Lokalomat Pro"
+  !insertmacro LUBITO_REMOVE_OLD_INSTALL "Lubito AI Studio Pro"
 !macroend

@@ -1,0 +1,25 @@
+[package]
+name = "lokalomat-sonda-core"
+description = "Lokalomat Sonda: short hardware measurements and a verdict per mode (ADR 0056)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "lokalomat_sonda"
+
+[dependencies]
+lokalsi-core.workspace = true
+lokalsi-hwprobe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+nvml-wrapper.workspace = true
+matrixmultiply = "0.3.11"
+wgpu = "30"
+pollster = "0.4"
+bytemuck = "1"
+
+[dev-dependencies]
+tracing-subscriber.workspace = true

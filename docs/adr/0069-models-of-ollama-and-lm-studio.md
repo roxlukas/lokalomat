@@ -81,7 +81,7 @@ and gives the error `model_unsupported` ("Lubito can't run this model").
 
 ### Checked
 
-NIAGARA (Windows 11), Ollama 0.40.26 with its models in `D:\AI\models` (a folder set in
+the main test PC (Windows 11), Ollama 0.40.26 with its models in `D:\models` (a folder set in
 the Ollama app) and LM Studio in `D:\AI\lmstudio`, engine on the CPU, with
 `cargo run -p lokalsi-engines --example external_models`:
 

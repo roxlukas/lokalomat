@@ -19,7 +19,7 @@ GitHub CI is off (no billing).
 ## Decision
 
 1. **Platforms for 1.0**:
-   - Windows x64: built on NIAGARA; NSIS `.exe` and MSI.
+   - Windows x64: built on the main test PC; NSIS `.exe` and MSI.
    - Linux x64: built on the NUC with Ubuntu 24.04; AppImage and `.deb`.
    - macOS waits for a Mac or for CI.
    - The installers are about 6.5 MB (NSIS), 8.8 MB (MSI) and 9.4 MB (`.deb`); engines
@@ -75,7 +75,7 @@ GitHub CI is off (no billing).
 
 ## Verification
 
-Windows (NIAGARA), end to end, with a **throwaway test key** and a test app ("Lokalomat
+Windows (the main test PC), end to end, with a **throwaway test key** and a test app ("Lokalomat
 Update Test", its own identifier, so it could not touch a real install). Versions 0.9.0
 and 0.9.1 were built with the updater artifacts, and `latest.json` was served from
 127.0.0.1 (`dangerousInsecureTransportProtocol` in the test config only):

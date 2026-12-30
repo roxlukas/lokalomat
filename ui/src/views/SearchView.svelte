@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import SearchIcon from '@lucide/svelte/icons/search';
-  import { registeredSearchSources, type SearchHit, type SearchSource } from '../lib/edition/registry';
+  import { registeredSearchSources, type SearchHit, type SearchSource } from '../lib/registry';
   import { describeError } from '../lib/feedback';
   import { t } from '../lib/i18n/index.svelte';
   import { cleanQuery } from '../lib/search';
 
-  /** Search in the chats and (Pro) the Library, ADR 0064. Each source answers on its own. */
+  /** Search in the chats and the Library, ADR 0064. Each source answers on its own. */
   interface Group {
     source: SearchSource;
     hits: SearchHit[];

@@ -42,7 +42,7 @@ now a focusable region with a label.
 
 ## Verification
 
-NIAGARA (RTX 3090, 24 GB budget), clean folder on drive E, `npm run e2e:engines`:
+the main test PC (RTX 3090, 24 GB budget), clean folder on drive E, `npm run e2e:engines`:
 
 - UI: 11 of 11 tests pass in Chromium (Playwright 1.65).
 - `m5b_acceptance` passed: chat model (LFM3 1.7B Q4_K_M) and decision model (Basal 2.0

@@ -1,4 +1,4 @@
-import { findView } from './edition/registry';
+import { findView } from './registry';
 
 /** The id of a registered view (`models`, `settings`…). */
 export type ViewId = string;

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lokalomat Sonda",
+  "version": "0.4.0",
+  "identifier": "pl.aitransformation.lokalomat.sonda",
+  "build": {
+    "beforeDevCommand": "npm run dev -w @lokalsi/sonda-ui",
+    "devUrl": "http://localhost:5174",
+    "beforeBuildCommand": "npm run build -w @lokalsi/sonda-ui",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Lokalomat Sonda",
+        "width": 760,
+        "height": 800,
+        "minWidth": 380,
+        "minHeight": 520
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb", "appimage"],
+    "publisher": "AI Transformation Łukasz Poźniak",
+    "copyright": "© 2026 Łukasz Poźniak. MIT License.",
+    "homepage": "https://aitransformation.pl",
+    "shortDescription": "Sprawdza, czy Lubito pójdzie na tym komputerze.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Polish", "English"],
+        "displayLanguageSelector": false
+      }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
