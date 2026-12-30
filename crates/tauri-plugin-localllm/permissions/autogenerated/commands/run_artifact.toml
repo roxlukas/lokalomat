@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-run-artifact"
+description = "Enables the run_artifact command without any pre-configured scope."
+commands.allow = ["run_artifact"]
+
+[[permission]]
+identifier = "deny-run-artifact"
+description = "Denies the run_artifact command without any pre-configured scope."
+commands.deny = ["run_artifact"]

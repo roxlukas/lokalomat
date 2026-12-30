@@ -33,6 +33,13 @@ export interface ArtifactActions {
   saveText?: (fileName: string, text: string) => Promise<boolean>;
   printPdf?: (title: string, html: string) => Promise<void>;
   describe?: (e: unknown) => string;
+  /**
+   * Runs an HTML page with its scripts in a sealed player outside the app (ADR 0073) and
+   * returns once the player has closed. Without it the page is shown without scripts only.
+   */
+  run?: (title: string, html: string) => Promise<void>;
+  /** Closes the player. */
+  stop?: () => Promise<void>;
 }
 
 export type ArtifactFormat = 'html' | 'md' | 'pdf';

@@ -2,4 +2,6 @@
 <resources>
     <!-- Menu udostępniania i menu zaznaczonego tekstu (ADR 0054). -->
     <string name="localllm_share_label">Podsumuj w lokalnym AI</string>
+    <!-- Odtwarzacz dokumentów z programem (ADR 0073). -->
+    <string name="localllm_close">Zamknij</string>
 </resources>

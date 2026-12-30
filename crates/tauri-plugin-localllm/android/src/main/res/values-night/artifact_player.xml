@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="localllm_player_bar">#1e293b</color>
+    <color name="localllm_player_text">#f8fafc</color>
+    <bool name="localllm_player_light">false</bool>
+</resources>

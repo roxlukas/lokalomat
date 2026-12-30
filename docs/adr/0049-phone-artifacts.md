@@ -52,5 +52,6 @@ Claude.
 - Small phone models may call the tool when it is not needed or not call it at all; the
   switch in the Inspector turns it off. The tool description adds about 150 tokens to
   every prompt while it is on.
-- HTML artifacts that need JavaScript (charts, games) show without their scripts.
+- HTML artifacts that need JavaScript (charts, games) show without their scripts. ADR 0073
+  adds a way to run them outside the app.
 - Only the chat on the phone has the tool; the chat with the computer does not.

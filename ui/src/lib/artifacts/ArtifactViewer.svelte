@@ -1,20 +1,24 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import CaretLeft from 'phosphor-svelte/lib/CaretLeftIcon';
   import CaretRight from 'phosphor-svelte/lib/CaretRightIcon';
   import Code from 'phosphor-svelte/lib/CodeIcon';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimpleIcon';
   import Eye from 'phosphor-svelte/lib/EyeIcon';
+  import Play from 'phosphor-svelte/lib/PlayIcon';
+  import Stop from 'phosphor-svelte/lib/StopIcon';
   import X from 'phosphor-svelte/lib/XIcon';
   import ArrowsOut from 'phosphor-svelte/lib/ArrowsOutIcon';
   import ArrowsIn from 'phosphor-svelte/lib/ArrowsInIcon';
   import { t } from '../i18n/index.svelte';
   import { renderMarkdown } from '../markdown';
   import { fileName, toHtml, toMarkdown, type Artifact, type ArtifactActions, type ArtifactFormat } from './artifacts';
+  import { hasProgram, needsInternet, runnableHtml } from './runnable';
 
   /**
    * An artifact on the full screen (ADR 0049). Markdown is a white document page;
    * HTML is shown as the page it is, in a sandbox without scripts (model output is untrusted).
+   * "Uruchom" hands a page with scripts to a sealed player outside the app (ADR 0073).
    * `versions` (oldest first) are all versions of the document: arrows step through them (ADR 0050).
    * `docked` (the computer, ADR 0051): a panel beside the chat; `onFull` switches it to the
    * whole window and back.
@@ -44,6 +48,37 @@
   let raw = $state(false);
   let menu = $state(false);
   let note = $state('');
+
+  /** Only where a sealed player exists; never a fallback that runs scripts in here. */
+  const program = $derived(!!actions.run && shown.type === 'html' && hasProgram(shown.content));
+  const online = $derived(program && needsInternet(shown.content));
+  let running = $state(false);
+
+  /** One yes = this version, once: the next look at the document asks again. */
+  async function run() {
+    if (!actions.run || running) return;
+    note = '';
+    running = true;
+    try {
+      await actions.run(t('mobile.artifact.runTitle', { title: shown.title }), runnableHtml(shown.content));
+    } catch (e) {
+      note = actions.describe ? actions.describe(e) : String(e);
+    } finally {
+      running = false;
+    }
+  }
+
+  function stop() {
+    if (running) void actions.stop?.();
+  }
+
+  /** Another version is another program. */
+  function pick(index: number) {
+    stop();
+    picked = index;
+  }
+
+  onDestroy(stop);
 
   const formats: ArtifactFormat[] = ['html', 'md', 'pdf'];
 
@@ -165,16 +200,30 @@
   </header>
   {#if list.length > 1}
     <nav class="versions" aria-label={t('mobile.artifact.versions')}>
-      <button type="button" class="icon" disabled={position === 0} aria-label={t('mobile.artifact.older')} title={t('mobile.artifact.older')} onclick={() => (picked = position - 1)}>
+      <button type="button" class="icon" disabled={position === 0} aria-label={t('mobile.artifact.older')} title={t('mobile.artifact.older')} onclick={() => pick(position - 1)}>
         <CaretLeft size={22} aria-hidden="true" />
       </button>
       <span>{t('mobile.artifact.version', { n: position + 1, total: list.length })}</span>
-      <button type="button" class="icon" disabled={position >= list.length - 1} aria-label={t('mobile.artifact.newer')} title={t('mobile.artifact.newer')} onclick={() => (picked = position + 1)}>
+      <button type="button" class="icon" disabled={position >= list.length - 1} aria-label={t('mobile.artifact.newer')} title={t('mobile.artifact.newer')} onclick={() => pick(position + 1)}>
         <CaretRight size={22} aria-hidden="true" />
       </button>
     </nav>
   {/if}
   {#if note}<p class="note small" role="status">{note}</p>{/if}
+  {#if program}
+    <div class="program">
+      <p class="small" role="status">
+        {running ? t('mobile.artifact.running') : online ? t('mobile.artifact.needsInternet') : t('mobile.artifact.hasProgram')}
+      </p>
+      {#if running}
+        <button type="button" class="btn" onclick={stop}><Stop size={18} aria-hidden="true" />{t('mobile.artifact.stop')}</button>
+      {:else}
+        <button type="button" class="btn btn-primary" title={t('mobile.artifact.runHint')} onclick={() => void run()}>
+          <Play size={18} aria-hidden="true" />{t('mobile.artifact.run')}
+        </button>
+      {/if}
+    </div>
+  {/if}
 
   <div class="body">
     {#if raw}
@@ -300,6 +349,26 @@
 
   .note {
     margin: var(--space-2);
+  }
+
+  .program {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .program p {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  .program .btn {
+    flex: none;
+    min-height: 44px;
   }
 
   .small {

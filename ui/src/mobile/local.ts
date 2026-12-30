@@ -244,6 +244,13 @@ export const local = {
   cancel: () => plugin('cancel'),
   /** Opens the system print dialog for a page; "Zapisz jako PDF" there makes the file (ADR 0049). */
   printPdf: (title: string, html: string) => plugin('print_pdf', { title, html }),
+  /** Runs a page with its scripts in the sealed player over the app; returns once it has closed (ADR 0073). */
+  runArtifact: (title: string, html: string) =>
+    plugin('run_artifact', { title, html }).catch((e) => {
+      // Android rejects with an object: `{ code, message }`.
+      const code = (e as { code?: unknown } | null)?.code;
+      throw fail(code === 'artifact_old_android' ? code : 'artifact_run_failed', code ?? e);
+    }),
   /** Frees the memory of the loaded model. */
   unload: () => plugin('unload'),
 };

@@ -8,6 +8,24 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <application android:largeHeap="true">
+        <!-- The artifact player (ADR 0073) has a process of its own, and Android itself
+             denies that process the network (Android 11+; the player does not start on
+             older versions). Every process of the app must be on this list. -->
+        <processes>
+            <process />
+            <process android:process=":artifact">
+                <deny-permission android:name="android.permission.INTERNET" />
+            </process>
+        </processes>
+
+        <activity
+            android:name="pl.lokalsi.localllm.ArtifactPlayActivity"
+            android:process=":artifact"
+            android:theme="@style/LocalLlmPlayer"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|navigation"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+
         <!-- GPU backend of LiteRT-LM (optional on the device) -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />

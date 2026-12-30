@@ -668,6 +668,7 @@
     "key_not_stored": "This key is not in the system store. Create a new key.",
     "claude_missing": "Claude Code was not found on this computer.",
     "bridge_missing": "The bridge is not in this version. Use the HTTP connection.",
+    "artifact_run_failed": "Could not run the program from the document.",
     "claude_failed": "Claude Code did not add Lubito. Copy the command and paste it in a terminal.",
     "preset_name": "The preset name is empty or already taken."
   },
@@ -1157,7 +1158,9 @@
       "model_not_installed": "Download the model first.",
       "model_not_synced": "This model is not available yet.",
       "local_failed": "The model could not answer.",
-      "local_load_failed": "The model could not start. It may be too big for this device."
+      "local_load_failed": "The model could not start. It may be too big for this device.",
+      "artifact_run_failed": "Could not run the program from the document.",
+      "artifact_old_android": "Programs from documents need Android 11 or newer."
     },
     "model": {
       "label": "Model",
@@ -1338,7 +1341,14 @@
       "version": "Version {n} of {total}",
       "versionShort": "version {n}",
       "fullScreen": "Full screen",
-      "beside": "Beside the chat"
+      "beside": "Beside the chat",
+      "run": "Run",
+      "stop": "Stop",
+      "hasProgram": "This document contains a program.",
+      "runHint": "The program runs separately, without the internet or access to your data.",
+      "running": "The program is running.",
+      "needsInternet": "This program loads something from the internet, so it may not work.",
+      "runTitle": "Lubito, program from the chat: {title}"
     },
     "consent": {
       "title": "Let the model use this tool?",

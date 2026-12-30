@@ -51,6 +51,7 @@ const KNOWN_ERRORS = [
   'claude_missing',
   'bridge_missing',
   'claude_failed',
+  'artifact_run_failed',
 ];
 
 /** User-facing text for a command error (translated by `code`). */

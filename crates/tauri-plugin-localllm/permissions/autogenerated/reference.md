@@ -12,6 +12,7 @@ Run the on-phone chat model
 - `allow-check-permissions`
 - `allow-request-permissions`
 - `allow-print-pdf`
+- `allow-run-artifact`
 - `allow-tool-result`
 - `allow-take-shared`
 
@@ -176,6 +177,32 @@ Enables the request_permissions command without any pre-configured scope.
 <td>
 
 Denies the request_permissions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:allow-run-artifact`
+
+</td>
+<td>
+
+Enables the run_artifact command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`localllm:deny-run-artifact`
+
+</td>
+<td>
+
+Denies the run_artifact command without any pre-configured scope.
 
 </td>
 </tr>

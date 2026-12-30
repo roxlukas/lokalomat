@@ -1173,6 +1173,9 @@ export const ipc = {
   getChatImage: (file: string) => call<string>('get_chat_image', { file }),
   /** Saves an artifact where the user picks; `false` when the dialog was closed (ADR 0051). */
   saveText: (fileName: string, content: string) => call<boolean>('save_text', { fileName, content }),
+  /** Runs a page with its scripts in the sealed player; returns once it has closed (ADR 0073). */
+  runArtifact: (title: string, html: string) => call<void>('run_artifact', { title, html }),
+  stopArtifact: () => call<void>('stop_artifact'),
   chatCancel: (messageId: number) => call<boolean>('chat_cancel', { messageId }),
   getModelParams: (modelId: string, variantId: string) => call<ModelParams>('get_model_params', { modelId, variantId }),
   setModelParams: (modelId: string, variantId: string, params: ModelParams) =>

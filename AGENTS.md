@@ -48,7 +48,7 @@ ode_modules\.bin	auri android build --debug --apk --target aarch64` (npm in Powe
 - Logic in `crates/*`, `apps/desktop/src-tauri` stays a thin IPC layer.
 - Never invent sha256 sums, file sizes or model URLs – fetch from the Hugging Face API or leave a TODO.
 - Never log prompt/result contents directly: use `logging::loggable_content`; secrets go through `redact`.
-- Model output is untrusted: render it only through `ui/src/lib/markdown.ts` (DOMPurify) and open links in the system browser.
+- Model output is untrusted: render it only through `ui/src/lib/markdown.ts` (DOMPurify) and open links in the system browser. Scripts of an artifact run only in the player (`crates/artifact-player`, `ArtifactPlayActivity.kt`, ADR 0073), never in the app's webview.
 - Pin TypeScript to 6.x until svelte-check supports 7 (ADR 0001).
 - Visual design follows aitransformation.pl (ADR 0010): colours, radii and fonts only via tokens in `ui/src/styles/tokens.css`; fonts are bundled, never loaded from a CDN.
 - New DB schema → append a migration to `MIGRATIONS` in `crates/core/src/db.rs`; never edit released entries (ADR 0003).

@@ -7,7 +7,9 @@ import android.content.Context
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Base64
+import androidx.activity.result.ActivityResult
 import app.tauri.Logger
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -123,6 +125,13 @@ class ToolResultArgs {
 /** "Zapisz jako PDF": the artifact as an HTML page for the system print dialog (ADR 0049). */
 @InvokeArg
 class PrintArgs {
+    lateinit var title: String
+    lateinit var html: String
+}
+
+/** "Uruchom": a page with scripts for the sealed player (ADR 0073). */
+@InvokeArg
+class RunArtifactArgs {
     lateinit var title: String
     lateinit var html: String
 }
@@ -571,6 +580,28 @@ class LocalLlmPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(t.message ?: t.javaClass.simpleName)
             }
         }
+    }
+
+    /** Runs a page with its scripts in [ArtifactPlayActivity]; resolves once it has closed. */
+    @Command
+    fun runArtifact(invoke: Invoke) {
+        val args = invoke.parseArgs(RunArtifactArgs::class.java)
+        if (!ArtifactPlayActivity.supported) {
+            invoke.reject("artifact_old_android", "artifact_old_android")
+            return
+        }
+        try {
+            startActivityForResult(invoke, ArtifactPlayActivity.intent(activity, args.title, args.html), "artifactClosed")
+        } catch (t: Throwable) {
+            Logger.error("localllm: artifact player failed: ${t.javaClass.simpleName}")
+            invoke.reject(t.message ?: t.javaClass.simpleName, "artifact_run_failed")
+        }
+    }
+
+    @ActivityCallback
+    fun artifactClosed(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode == ArtifactPlayActivity.RESULT_FAILED) invoke.reject("artifact_run_failed", "artifact_run_failed")
+        else invoke.resolve()
     }
 
     @Command
