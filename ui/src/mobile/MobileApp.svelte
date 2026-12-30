@@ -242,8 +242,6 @@
 
   function onVisibility() {
     if (document.visibilityState === 'visible') void checkShared();
-    // Phones that had the gold icon of the old Pro go back to the one icon (ADR 0075), in the background so it never interrupts work.
-    if (document.visibilityState === 'hidden') void api.launcherIcon(false).catch(() => {});
     if (!status?.paired || onPhone) return;
     if (document.visibilityState === 'visible') {
       void check();

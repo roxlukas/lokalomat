@@ -38,8 +38,10 @@ paying customers. The product owner decided to publish everything under MIT, in 
 5. **The old Pro feed must stay online**, with the bridge or a newer release in it: a Pro that
    was not started for a year still has to find its way here.
 6. **Phones.** `/v1/info` still sends `pro` (always `true` with the media modes) for phones with
-   an older app. New phones always use the purple icon; the manifest keeps the gold alias so that
-   phones which had it can switch back.
+   an older app. The launcher icon is no longer switched: both entries in the manifest have the
+   same gold icon, so the shortcut a phone already has keeps working.
+   **The gold mark of the old Pro is now the mark of Lubito**, on the computer and the phone
+   (owner, 2026-12-30); the purple one is gone. The accent colour of the UI stays purple.
 7. **Lokalomat Sonda** (ADR 0056) moved too, with neutral texts ("runs here" instead of "buy").
    Releases do not build it until the owner decides about its future.
 8. **Third-party licences.** `THIRD-PARTY.md` lists the engines and models the app downloads;

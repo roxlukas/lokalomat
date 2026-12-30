@@ -3,12 +3,8 @@ r"""Build Android launcher icons for the Lokalomat mobile app from the project i
 usage (needs Pillow and resvg-py):
   python scripts/android-icon.py apps/desktop/app-icon.svg \
       apps/mobile/src-tauri/gen/android/app/src/main/res
-  python scripts/android-icon.py apps/mobile/app-icon-pro.svg \
-      apps/mobile/src-tauri/gen/android/app/src/main/res ic_launcher_pro
 
-The optional third argument is the resource name (default ic_launcher). The
-gold ic_launcher_pro set is the launcher icon once the phone is paired with
-Lokalomat Pro (activity-alias .LauncherPro, apps/mobile/src-tauri/src/launcher.rs).
+The optional third argument is the resource name (default ic_launcher).
 
 - adaptive icon (API 26+): solid background colour + mark-only foreground
   (+ monochrome layer for themed icons, Android 13+), rendered from the SVG;
