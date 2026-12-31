@@ -440,6 +440,17 @@ pub async fn start(
     }
 }
 
+/// HTTP client for engines on this computer. Unlike the download client it has
+/// no read timeout: a working engine can be silent for minutes (long prompts,
+/// songs), and a crashed one closes the connection.
+pub fn local_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client configuration is valid")
+}
+
 /// The line in which llama.cpp says that it does not know the model or its
 /// parts. Running out of memory and damaged files are different problems.
 fn unsupported_model(log: &str) -> Option<String> {

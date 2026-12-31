@@ -185,6 +185,20 @@ The speed formula gives ≈ 0.32 RTF for this variant on this card (≈ 7.5 TFLO
 the GPU), so it shows as "slow" (RTF 0.3–1.5). That matches the measured 0.35. The variant
 without the LM was not measured on this card.
 
+### Silent phases (2026-12-31)
+
+Songs failed with "error decoding response body" although ACE-Step finished them. The app
+talked to the engines with the download client, which gives up after 60 s without data,
+while loading the model (≈ 2 min cold) and the LM's audio codes (61–72 s for a 150–220 s
+song on a busy RTX 3090) send nothing. Now:
+
+- requests to engines on this computer use `llama::local_client`, without a read timeout;
+- the worker sends `alive` every 5 s; after 10 min without any line the app treats it as
+  hung and stops it;
+- a cancelled song keeps the worker busy to its end, and the next one waits up to 10 min;
+- the length can be 10 or 15 s (ACE-Step's minimum is 10 s): with "any" length the model
+  ignored "a few seconds" in the description and chose 150 and 220 s.
+
 ## Open questions for the owner
 
 - ~~Timing~~ – decided 2026-11-16: music is part of 1.0, as milestone M5d before M6.

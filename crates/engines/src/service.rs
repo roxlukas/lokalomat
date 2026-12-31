@@ -582,7 +582,10 @@ struct Inner {
 pub struct EngineService {
     manifest: EngineManifest,
     db: Arc<Db>,
+    /// Downloads of engine builds.
     http: reqwest::Client,
+    /// Requests to the running server, see [`llama::local_client`].
+    local: reqwest::Client,
     platform: String,
     engines_dir: Mutex<PathBuf>,
     log_path: PathBuf,
@@ -632,6 +635,7 @@ impl EngineService {
             manifest,
             db,
             http,
+            local: llama::local_client(),
             platform,
             engines_dir: Mutex::new(engines_dir),
             log_path,
@@ -696,6 +700,7 @@ impl EngineService {
             manifest: primary.manifest.clone(),
             db: Arc::clone(&primary.db),
             http: primary.http.clone(),
+            local: primary.local.clone(),
             platform: primary.platform.clone(),
             engines_dir: Mutex::new(primary.engines_dir()),
             log_path: log_dir.join(format!("engine-{slot}.log")),
@@ -1259,7 +1264,7 @@ impl EngineService {
             launch: self.manifest.launch.clone(),
         };
         let mut on_answer = || on_status(MessageStatus::LoadingModel);
-        let mut started = llama::start(&config, &self.http, cancel, &mut on_answer).await;
+        let mut started = llama::start(&config, &self.local, cancel, &mut on_answer).await;
         // The drafter is an extra: when the engine stops with it (too little
         // memory, damaged file), the model loads without it (ADR 0074).
         let own_drafter = extras.draft.as_ref().is_some_and(|d| d.own_type);
@@ -1269,7 +1274,7 @@ impl EngineService {
             tracing::warn!(error = %e, model = %req.model_id, "engine did not start with the drafter, trying without it");
             extras.draft = None;
             config.extras.draft = None;
-            started = llama::start(&config, &self.http, cancel, &mut on_answer).await;
+            started = llama::start(&config, &self.local, cancel, &mut on_answer).await;
         }
         match started {
             Ok(server) => {
@@ -1852,7 +1857,7 @@ impl EngineService {
                 shape = prompt_shape(&convo, offered);
                 question.prompt();
                 let result = stream_with(
-                    &self.http,
+                    &self.local,
                     &endpoint,
                     &convo,
                     offered,
@@ -2401,7 +2406,7 @@ impl EngineService {
         tracing::debug!(state = %lokalsi_core::logging::loggable_content(state), "decision state");
         let started = Instant::now();
         let out = tokio::select! {
-            r = llama::decide_at(&self.http, &base_url, &token, state, questions) => r,
+            r = llama::decide_at(&self.local, &base_url, &token, state, questions) => r,
             _ = cancel.cancelled() => return Err(interrupted()),
         };
         let decision = out.map_err(|e| {
@@ -2468,7 +2473,13 @@ impl EngineService {
             &[]
         };
         let out = stream_with(
-            &self.http, &endpoint, messages, tools, params, cancel, on_delta,
+            &self.local,
+            &endpoint,
+            messages,
+            tools,
+            params,
+            cancel,
+            on_delta,
         )
         .await
         .map_err(|failed| {

@@ -13,7 +13,7 @@
   const SLOT = 'music';
   const LANGUAGES = ['pl', 'en', 'de', 'fr', 'es', 'it', 'uk'];
   /** Song lengths in seconds; 0 = the model decides. */
-  const LENGTHS = [0, 30, 60, 120, 180];
+  const LENGTHS = [0, 10, 15, 30, 60, 120, 180];
   const MAX_CAPTION = 2000;
   const MAX_LYRICS = 10000;
   // The MP3 is smaller to send over Wi-Fi; the WAV is the fallback.

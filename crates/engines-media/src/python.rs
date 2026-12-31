@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use lokalsi_engines::cli::{self, CliError, CliJob};
 use lokalsi_engines::install;
-use lokalsi_engines::llama::{free_port, log_tail, random_token};
+use lokalsi_engines::llama::{free_port, local_client, log_tail, random_token};
 use lokalsi_engines::scheduler::Scheduler;
 use lokalsi_engines::service::{
     BuildOption, EngineError, EngineEvents, EngineService, EngineState, EngineStatus,
@@ -40,8 +40,15 @@ pub const WORKER_VERSION: &str = "0.1.0";
 pub const PYTHON_VERSION: &str = "3.11";
 /// Longest time a worker may take to answer `/health` after starting.
 const START_TIMEOUT: Duration = Duration::from_secs(180);
-/// How long a job waits for a worker that is still finishing a cancelled job.
-const BUSY_WAIT: Duration = Duration::from_secs(120);
+/// How long a job waits for a worker that is still finishing a cancelled job
+/// (a cancelled song is computed to its end).
+const BUSY_WAIT: Duration = Duration::from_secs(600);
+/// The worker reports `alive` every few seconds while it works. Silent for this
+/// long = it hangs. Generous, because loading a model can block Python.
+const SILENCE_LIMIT: Duration = Duration::from_secs(600);
+/// `stream` error of a worker that went silent; [`PythonEngine::synthesize`]
+/// stops the worker.
+const SILENT: &str = "silent";
 
 /// Worker sources, written next to the environments before installing.
 const WORKER_FILES: &[(&str, &str)] = &[
@@ -371,10 +378,17 @@ pub struct SynthResult {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum WorkerEvent {
+    /// Still working, nothing new to report.
+    Alive,
     Loading,
-    Progress { value: f64 },
+    Progress {
+        value: f64,
+    },
     Done(SynthResult),
-    Error { code: String, detail: String },
+    Error {
+        code: String,
+        detail: String,
+    },
 }
 
 /// What a job sees while the worker runs.
@@ -399,7 +413,8 @@ fn map_worker_code(code: &str) -> &'static str {
 
 pub struct PythonEngine {
     db: Arc<Db>,
-    http: reqwest::Client,
+    /// Requests to the workers; `uv` downloads through its own service.
+    local: reqwest::Client,
     platform: String,
     engines_dir: Mutex<PathBuf>,
     log_path: PathBuf,
@@ -424,7 +439,7 @@ impl PythonEngine {
         let uv = EngineService::new(
             lokalsi_engines::manifest::EngineManifest::uv(),
             db.clone(),
-            http.clone(),
+            http,
             platform.clone(),
             engines_dir.clone(),
             logs_dir,
@@ -432,7 +447,7 @@ impl PythonEngine {
         );
         Arc::new(PythonEngine {
             db,
-            http,
+            local: local_client(),
             platform,
             engines_dir: Mutex::new(engines_dir),
             log_path: logs_dir.join("engine-python-tts.log"),
@@ -1019,7 +1034,7 @@ impl PythonEngine {
                 return Err((error_codes::ENGINE_START, "worker did not answer".into()));
             }
             if let Ok(resp) = self
-                .http
+                .local
                 .get(worker.url("/health"))
                 .bearer_auth(&worker.token)
                 .timeout(Duration::from_secs(2))
@@ -1071,7 +1086,7 @@ impl PythonEngine {
             return true;
         };
         let ok = self
-            .http
+            .local
             .post(worker.url("/unload"))
             .bearer_auth(&worker.token)
             .timeout(Duration::from_secs(20))
@@ -1147,7 +1162,9 @@ impl PythonEngine {
         let deadline = Instant::now() + BUSY_WAIT;
         loop {
             let worker = slot.as_mut().expect("worker started");
-            let outcome = self.stream(worker, req, cancel, on_update).await;
+            let outcome = self
+                .stream(worker, req, SILENCE_LIMIT, cancel, on_update)
+                .await;
             match outcome {
                 Err((code, _)) if code == "busy" && Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1177,6 +1194,14 @@ impl PythonEngine {
                     self.notify(env);
                     return Ok(result);
                 }
+                Err((code, detail)) if code == SILENT => {
+                    tracing::error!(engine = env.id(), detail = %detail, "python worker hangs, stopping it");
+                    if let Some(w) = slot.take() {
+                        w.stop().await;
+                    }
+                    self.after_worker_gone(env);
+                    return Err((error_codes::ENGINE_CRASHED, detail));
+                }
                 Err(e) => {
                     if !worker.alive() {
                         *slot = None;
@@ -1203,22 +1228,32 @@ impl PythonEngine {
     }
 
     /// POST `/synthesize` and follow its event stream. `Err(("busy", _))`
-    /// when the worker is still finishing an earlier (cancelled) job.
+    /// when the worker is still finishing an earlier (cancelled) job,
+    /// `Err((SILENT, _))` when nothing came for `silence`.
     async fn stream(
         &self,
         worker: &Worker,
         req: &SynthRequest,
+        silence: Duration,
         cancel: &CancellationToken,
         on_update: &mut (dyn FnMut(SynthUpdate) + Send),
     ) -> Result<SynthResult, JobError> {
+        let silent = |_| {
+            (
+                SILENT,
+                format!("no sign of life for {} s", silence.as_secs()),
+            )
+        };
         let send = self
-            .http
+            .local
             .post(worker.url("/synthesize"))
             .bearer_auth(&worker.token)
             .json(req)
             .send();
         let resp = tokio::select! {
-            r = send => r.map_err(|e| (error_codes::ENGINE_ERROR, e.to_string()))?,
+            r = tokio::time::timeout(silence, send) => r
+                .map_err(silent)?
+                .map_err(|e| (error_codes::ENGINE_ERROR, e.to_string()))?,
             _ = cancel.cancelled() => return Err((error_codes::INTERRUPTED, "cancelled".into())),
         };
         if !resp.status().is_success() {
@@ -1231,7 +1266,7 @@ impl PythonEngine {
         let mut buf: Vec<u8> = Vec::new();
         loop {
             let chunk = tokio::select! {
-                c = stream.next() => c,
+                c = tokio::time::timeout(silence, stream.next()) => c.map_err(silent)?,
                 _ = cancel.cancelled() => {
                     tracing::info!("synthesis cancelled; the worker stops after the current piece");
                     return Err((error_codes::INTERRUPTED, "cancelled".into()));
@@ -1252,6 +1287,7 @@ impl PythonEngine {
                     continue;
                 };
                 match event {
+                    WorkerEvent::Alive => {}
                     WorkerEvent::Loading => on_update(SynthUpdate::Loading),
                     WorkerEvent::Progress { value } => on_update(SynthUpdate::Progress(value)),
                     WorkerEvent::Done(result) => return Ok(result),
@@ -1486,6 +1522,96 @@ mod tests {
         assert!((0.99..1.0).contains(&share), "{share}");
         assert_eq!(t.update(" Downloaded numpy"), Some(1.0));
         assert_eq!(parse_size("512KiB"), Some(512 * 1024));
+    }
+
+    /// A worker that sends `lines`, each after a pause.
+    async fn fake_worker(lines: Vec<(u64, &'static str)>) -> Worker {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = sock.read(&mut buf).await.unwrap();
+            sock.write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            for (pause_ms, line) in lines {
+                tokio::time::sleep(Duration::from_millis(pause_ms)).await;
+                if sock.write_all(line.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+        });
+        Worker {
+            port,
+            token: "t".into(),
+            kill: None,
+            exit: watch::channel(None).1,
+            loaded_key: None,
+        }
+    }
+
+    async fn stream_from(worker: Worker, silence_ms: u64) -> Result<SynthResult, JobError> {
+        struct NoEvents;
+        impl EngineEvents for NoEvents {}
+        let dir = tempfile::tempdir().unwrap();
+        // The app passes its download client, which gives up on silence.
+        let downloads = reqwest::Client::builder()
+            .read_timeout(Duration::from_millis(100))
+            .build()
+            .unwrap();
+        let engine = PythonEngine::new(
+            Arc::new(Db::open(&dir.path().join("app.db")).unwrap()),
+            downloads,
+            "windows-x64".into(),
+            dir.path().join("engines"),
+            &dir.path().join("logs"),
+            Arc::new(NoEvents),
+        );
+        let req = SynthRequest {
+            model_key: "m/v".into(),
+            files: BTreeMap::new(),
+            text: String::new(),
+            language: "pl".into(),
+            caption: "x".into(),
+            voice: None,
+            output_wav: "a.wav".into(),
+            output_mp3: None,
+            software: String::new(),
+            comment: String::new(),
+            params: BTreeMap::new(),
+        };
+        engine
+            .stream(
+                &worker,
+                &req,
+                Duration::from_millis(silence_ms),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .await
+    }
+
+    const DONE: &str = "{\"event\":\"done\",\"duration_ms\":1000,\"sample_rate\":48000,\"pieces\":1,\"device\":\"cpu\",\"elapsed_ms\":1}\n";
+
+    #[tokio::test]
+    async fn a_quiet_worker_is_not_cut_off_by_the_download_timeout() {
+        let worker = fake_worker(vec![(0, "{\"event\":\"loading\"}\n"), (600, DONE)]).await;
+        let result = stream_from(worker, 10_000).await.unwrap();
+        assert_eq!(result.duration_ms, 1000);
+    }
+
+    #[tokio::test]
+    async fn signs_of_life_keep_a_job_going_and_silence_ends_it() {
+        let alive = "{\"event\":\"alive\"}\n";
+        let mut lines = vec![(300, alive); 6];
+        lines.push((300, DONE));
+        assert!(stream_from(fake_worker(lines).await, 1_500).await.is_ok());
+
+        let hung = fake_worker(vec![(0, alive), (5_000, DONE)]).await;
+        let (code, _) = stream_from(hung, 300).await.unwrap_err();
+        assert_eq!(code, SILENT);
     }
 
     #[test]
