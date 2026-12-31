@@ -17,7 +17,7 @@
 
   /** The music mode: a style description and lyrics in, a song out. */
   /** Song length in seconds; 0 = the model decides. */
-  const DURATIONS = [0, 30, 60, 120, 180] as const;
+  const DURATIONS = [0, 10, 15, 30, 60, 120, 180] as const;
 
   let musicModel = $state<string>(readLocal<string>('lokalsi.music-model', ''));
   let musicDuration = $state<number>(readLocal<number>('lokalsi.music-duration', 0));

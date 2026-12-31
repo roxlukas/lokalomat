@@ -1,7 +1,8 @@
 """HTTP API used by the desktop app (127.0.0.1 only, bearer token).
 
 * `GET  /health`      – version, engine, device, loaded model
-* `POST /synthesize`  – NDJSON stream: `progress` events, then `done` or `error`
+* `POST /synthesize`  – NDJSON stream: `progress` events, then `done` or `error`;
+  `alive` whenever there was nothing else to say for a few seconds
   (ACE-Step: `text` = lyrics, `caption` = style description, one whole song)
 * `POST /unload`      – frees the model (VRAM scheduler, ADR 0015)
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import queue
 import threading
 import time
 from collections.abc import Iterator
@@ -31,6 +33,8 @@ from .text import split_text
 log = logging.getLogger("lokalsi_tts.server")
 
 MAX_TEXT_CHARS = 20_000
+#: Longest silence in the event stream, seconds.
+HEARTBEAT = 5.0
 
 
 class SynthesizeBody(BaseModel):
@@ -71,6 +75,38 @@ def _line(event: dict) -> bytes:
     return (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def with_heartbeat(events: Iterator[bytes], every: float = HEARTBEAT) -> Iterator[bytes]:
+    """`events`, computed in a thread, with `alive` lines in the silent parts.
+
+    When the reader goes away, `events` is closed at its next line.
+    """
+    lines: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
+    stop = threading.Event()
+
+    def pump() -> None:
+        try:
+            for line in events:
+                lines.put(line)
+                if stop.is_set():
+                    break
+        finally:
+            events.close()
+            lines.put(None)
+
+    threading.Thread(target=pump, name="synthesis", daemon=True).start()
+    try:
+        while True:
+            try:
+                line = lines.get(timeout=every)
+            except queue.Empty:
+                line = _line({"event": "alive"})
+            if line is None:
+                return
+            yield line
+    finally:
+        stop.set()
+
+
 def create_app(token: str, engine: str, adapter: Adapter | None = None) -> FastAPI:
     app = FastAPI(title="lokalsi-tts", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     model = adapter or make_adapter(engine)
@@ -106,7 +142,7 @@ def create_app(token: str, engine: str, adapter: Adapter | None = None) -> FastA
 
     @app.post("/synthesize")
     def synthesize(body: SynthesizeBody) -> StreamingResponse:
-        return StreamingResponse(_run(body), media_type="application/x-ndjson")
+        return StreamingResponse(with_heartbeat(_run(body)), media_type="application/x-ndjson")
 
     def _run(body: SynthesizeBody) -> Iterator[bytes]:
         if not busy.acquire(blocking=False):
@@ -188,11 +224,16 @@ def create_app(token: str, engine: str, adapter: Adapter | None = None) -> FastA
         thread = threading.Thread(target=work, name="compose", daemon=True)
         thread.start()
         sent = 0.02
-        while thread.is_alive():
-            thread.join(0.5)
-            if events and events[-1] * 0.95 > sent + 0.01:
-                sent = round(events[-1] * 0.95, 3)
-                yield _line({"event": "progress", "value": sent})
+        try:
+            while thread.is_alive():
+                thread.join(0.5)
+                if events and events[-1] * 0.95 > sent + 0.01:
+                    sent = round(events[-1] * 0.95, 3)
+                    yield _line({"event": "progress", "value": sent})
+        finally:
+            # A cancelled song cannot be stopped half-way: stay busy until it
+            # ends, so the next one does not run on the same model beside it.
+            thread.join()
         if "error" in result:
             raise result["error"]
         samples = result["samples"]

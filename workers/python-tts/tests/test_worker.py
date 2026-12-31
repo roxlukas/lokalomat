@@ -109,6 +109,50 @@ class CpuOffload(unittest.TestCase):
         self.assertFalse(use_cpu_offload(8.0, 20.0, "win32"))
 
 
+class Heartbeat(unittest.TestCase):
+    def test_silence_is_filled_and_events_keep_their_order(self) -> None:
+        import json
+        import time
+
+        from lokalsi_tts.server import with_heartbeat
+
+        def events():
+            yield b'{"event": "loading"}\n'
+            time.sleep(0.5)
+            yield b'{"event": "done"}\n'
+
+        names = [json.loads(line)["event"] for line in with_heartbeat(events(), 0.1)]
+        self.assertEqual((names[0], names[-1]), ("loading", "done"))
+        self.assertGreaterEqual(names.count("alive"), 2)
+        self.assertEqual(set(names), {"loading", "alive", "done"})
+
+    def test_a_gone_reader_closes_the_work(self) -> None:
+        import threading
+
+        from lokalsi_tts.server import with_heartbeat
+
+        closed = threading.Event()
+        went_on = threading.Event()
+        gate = threading.Event()
+
+        def events():
+            try:
+                yield b"1\n"
+                gate.wait(5)
+                yield b"2\n"
+                yield b"3\n"
+                went_on.set()
+            finally:
+                closed.set()
+
+        stream = with_heartbeat(events(), 0.1)
+        next(stream)
+        stream.close()
+        gate.set()
+        self.assertTrue(closed.wait(5))
+        self.assertFalse(went_on.is_set())
+
+
 class ExitWithStdin(unittest.TestCase):
     def test_worker_stops_when_the_app_closes_stdin(self) -> None:
         import subprocess
