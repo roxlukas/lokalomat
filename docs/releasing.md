@@ -1,17 +1,18 @@
 # Releasing Lubito AI Studio
 
 How a release is prepared, built, signed and published. Background and decisions: ADR 0029
-(release builds and signed updates). GitHub CI is off, so releases are built by hand:
-Windows on the owner's PC, Linux on the NUC (Ubuntu 24.04).
+(release builds and signed updates), ADR 0066 (Linux arm64), ADR 0075 (one edition). GitHub
+Actions checks pull requests but does not build releases. They are built by hand: Windows on the
+owner's PC, Linux x64 in an Ubuntu 24.04 container, Linux arm64 on a machine with Ubuntu 24.04.
 
 ## What a release contains
 
 | File | Platform |
 |---|---|
-| `Lokalomat-AI-Studio_<version>_x64-setup.exe` | Windows, per-user NSIS installer (the updater uses it) |
-| `Lokalomat-AI-Studio_<version>_x64_pl-PL.msi` | Windows, for admins (an app installed from it updates with it) |
-| `Lokalomat-AI-Studio_<version>_amd64.AppImage` | Linux (the only format that updates itself) |
-| `Lokalomat-AI-Studio_<version>_amd64.deb` | Linux |
+| `Lubito-AI-Studio_<version>_x64-setup.exe` | Windows, per-user NSIS installer (an app installed from it updates with it) |
+| `Lubito-AI-Studio_<version>_x64_pl-PL.msi` | Windows, for admins (an app installed from it updates with it) |
+| `Lubito-AI-Studio_<version>_amd64.AppImage`, `…_aarch64.AppImage` | Linux x64 and arm64 (the only Linux format that updates itself) |
+| `Lubito-AI-Studio_<version>_amd64.deb`, `…_arm64.deb` | Linux x64 and arm64 |
 | `latest.json`, `SHA256SUMS.txt` | written by `publish` |
 
 macOS is not released. The installers are not signed with a publisher certificate, so the
@@ -21,8 +22,10 @@ release notes say that Windows SmartScreen may warn.
 
 1. **Version.** Raise it in `Cargo.toml` (`[workspace.package]`), `package.json`,
    `apps/desktop/package.json`, `apps/mobile/package.json`, `ui/package.json`,
-   `apps/desktop/src-tauri/tauri.conf.json` and `apps/mobile/src-tauri/tauri.conf.json`.
-   Then refresh the lock files:
+   `e2e/package.json`, `apps/sonda/package.json`, `apps/sonda/ui/package.json`,
+   `apps/desktop/src-tauri/tauri.conf.json`, `apps/sonda/src-tauri/tauri.conf.json` and
+   `apps/mobile/src-tauri/tauri.conf.json` (there also `bundle.android.versionCode`, which
+   Google Play accepts only once). Then refresh the lock files:
 
    ```sh
    cargo update --workspace --offline
@@ -63,21 +66,32 @@ $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content '<path of the password fi
 node scripts/release.mjs build
 ```
 
-**Linux** (the NUC has no key and no clone of the release; use a clean clone):
+**Linux x64.** Build on Ubuntu 24.04, best in an `ubuntu:24.04` container: an AppImage carries the
+libraries of the system it was built on, so one built on a newer Ubuntu does not start on 24.04.
+In a container set `APPIMAGE_EXTRACT_AND_RUN=1` (there is no FUSE). Use a clean clone:
 
 ```sh
-git clone --branch release/<version> https://github.com/roxlukas/lokalomat.git ~/release/lokalomat
-cd ~/release/lokalomat && npm ci
-# Copy the key and password to the tmpfs, owner-only, and remove them afterwards:
-#   scp <key> <password file> nuc:/dev/shm/relkeys/   (chmod 600)
-export TAURI_SIGNING_PRIVATE_KEY=/dev/shm/relkeys/free.key
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat /dev/shm/relkeys/free.pass)"
+git clone --branch release/<version> https://github.com/roxlukas/lokalomat.git lokalomat
+cd lokalomat && npm ci
+# Keep the key and password on a tmpfs, owner-only (chmod 600), and remove them afterwards.
+export TAURI_SIGNING_PRIVATE_KEY=/dev/shm/relkeys/lubito.key
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat /dev/shm/relkeys/lubito.pass)"
 node scripts/release.mjs build
 rm -rf /dev/shm/relkeys
 ```
 
 Run the build detached (`setsid nohup … &`) with a log, since it takes about ten minutes, and
 copy `target/release-out/<version>/` back to the Windows PC with `scp -r`.
+
+**Linux arm64.** The same on an arm64 machine with Ubuntu 24.04. On a rented machine build without
+the key, so it never leaves the owner's PC: `LUBITO_RELEASE_UNSIGNED=1 node scripts/release.mjs build`.
+Copy the folder back and sign it in the checkout of the same version, with the two key variables set:
+
+```sh
+node scripts/release.mjs sign <linux arm64 folder>
+```
+
+Start every AppImage once on a clean Ubuntu 24.04 before publishing.
 
 **Check the signatures** before publishing. The key id of each signature must be the one in
 `tauri.conf.json`:
@@ -89,7 +103,7 @@ node -e "const p=require(process.argv[1]);for(const [k,v] of Object.entries(p)){
 ## 3. Publish
 
 ```sh
-node scripts/release.mjs publish notes.md <windows folder> <linux folder>
+node scripts/release.mjs publish notes.md <windows folder> <linux folder> <linux arm64 folder>
 ```
 
 This merges the folders, writes `latest.json` and `SHA256SUMS.txt` and creates a **draft**
@@ -98,16 +112,20 @@ the draft on GitHub: the updater reads `releases/latest`, which skips drafts.
 
 ## 4. The old Pro feed (ADR 0075)
 
-Users of the former paid edition get this app through their old update feed. After the GitHub
-release is public, set the variables of step 2 to the key of the **paid** edition and run:
+Users of the former paid edition get this app through their old update feed. The feed offers
+0.4.0; from there the app updates from GitHub like every other. So a new release does not need this
+step, but the feed must stay online and the GitHub release `v0.4.0`, which holds its files, must
+not be deleted.
+
+To move the feed to a newer version, after the GitHub release is public set the variables of step 2
+to the key of the **paid** edition and run:
 
 ```sh
-node scripts/release.mjs pro-feed notes.md <windows folder> <linux folder>
+node scripts/release.mjs pro-feed notes.md <windows folder> <linux folder> <linux arm64 folder>
 ```
 
 Check that the key id of its signatures is the one built into the paid edition, then upload
-`target/release-out/<version>-pro-feed/latest.json` in place of the old feed's file. The feed
-must stay online.
+`target/release-out/<version>-pro-feed/latest.json` in place of the old feed's file.
 
 ## 5. After publishing
 
