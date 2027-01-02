@@ -104,6 +104,8 @@ pub enum WorkKind {
     Tts,
     /// Autoregressive TTS (Chatterbox and similar).
     TtsAutoregressive,
+    /// Autoregressive TTS with a small diffusion run per step (VoxCPM2, ADR 0077).
+    TtsDiffusion,
     /// Song generation (ACE-Step: language model plan + diffusion, ADR 0022).
     Music,
 }
@@ -194,6 +196,9 @@ const TTS_AR_BACKBONE_SHARE: f32 = 0.4;
 /// GPU latency of the token loop per audio second (RTX 3090: Chatterbox V3
 /// speaks 12 s in 11.5 s warm, of which ≈0.2 s is bandwidth and vocoder).
 const TTS_AR_GPU_LATENCY: f32 = 0.74;
+/// The same for VoxCPM2: ten diffusion passes per step, thousands of small GPU
+/// calls (RTX 3090 + i5-11400F: 14.2 s of speech in 28.3 s).
+const TTS_DIFFUSION_GPU_LATENCY: f32 = 1.75;
 /// Vocoder (flow matching) TFLOP per audio second (i5-11400F: 4.4 s in 25 s).
 const TTS_AR_TFLOP_PER_S: f32 = 3.4;
 /// Music: TFLOP per GB of model files per audio second (ACE-Step 1.5 turbo +
@@ -357,9 +362,11 @@ fn unit_of(kind: WorkKind) -> SpeedUnit {
     match kind {
         WorkKind::Llm => SpeedUnit::TokensPerSecond,
         WorkKind::Image => SpeedUnit::SecondsPerImage,
-        WorkKind::Stt | WorkKind::Tts | WorkKind::TtsAutoregressive | WorkKind::Music => {
-            SpeedUnit::Realtime
-        }
+        WorkKind::Stt
+        | WorkKind::Tts
+        | WorkKind::TtsAutoregressive
+        | WorkKind::TtsDiffusion
+        | WorkKind::Music => SpeedUnit::Realtime,
     }
 }
 
@@ -450,14 +457,18 @@ pub fn estimate(work: &Workload, basis: &SpeedBasis, fit: &FitReport) -> SpeedRe
             let rtf = basis.cpu_stt_tflops.max(0.001) / (TTS_TFLOP_PER_B * params);
             (narration_level(rtf), rtf, None)
         }
-        WorkKind::TtsAutoregressive => {
+        WorkKind::TtsAutoregressive | WorkKind::TtsDiffusion => {
             let gb_per_step = work.weights_bytes as f32 / 1e9 * TTS_AR_BACKBONE_SHARE;
             let bw =
                 gpu_share * basis.gpu_bandwidth_gbs + (1.0 - gpu_share) * basis.cpu_bandwidth_gbs;
             let mut secs =
                 gb_per_step * TTS_AR_STEPS_PER_S / bw.max(0.001) + TTS_AR_TFLOP_PER_S / tflops;
             if gpu_share > 0.0 {
-                secs += TTS_AR_GPU_LATENCY;
+                secs += if work.kind == WorkKind::TtsDiffusion {
+                    TTS_DIFFUSION_GPU_LATENCY
+                } else {
+                    TTS_AR_GPU_LATENCY
+                };
             }
             let rtf = 1.0 / secs;
             (narration_level(rtf), rtf, None)
@@ -767,6 +778,25 @@ mod tests {
         let big = run(&p, &QWEN_27B_Q8);
         assert_eq!(big.device, SpeedDevice::Mixed);
         assert_eq!(big.speed, Speed::Slow, "{big:?}");
+    }
+
+    #[test]
+    fn voxcpm_is_slower_than_realtime_on_rtx3090() {
+        // VoxCPM2, cloned voice: 14.2 s of speech in 28.3 s (≈0.50×)
+        let p = rtx3090();
+        let b = budget(&p, 70);
+        let r = estimate(
+            &Workload {
+                kind: WorkKind::TtsDiffusion,
+                weights_bytes: 4_957_031_714,
+                params_b: 2.0,
+                active_params_b: None,
+            },
+            &speed_basis(&p, b.kind),
+            &fit(6_651, &b),
+        );
+        assert_eq!(r.speed, Speed::Slow, "{r:?}");
+        assert!((0.45..=0.6).contains(&r.value), "{r:?}");
     }
 
     #[test]

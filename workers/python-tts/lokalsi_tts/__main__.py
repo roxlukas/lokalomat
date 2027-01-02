@@ -8,7 +8,7 @@ import os
 import sys
 import threading
 
-ENGINES = ("piper", "chatterbox", "ace-step")
+ENGINES = ("piper", "chatterbox", "voxcpm", "ace-step")
 
 
 def main(argv: list[str] | None = None) -> int:

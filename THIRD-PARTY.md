@@ -25,6 +25,7 @@ These run as separate programs. They are not part of this repository or of the i
 | whisper.cpp | [MIT](https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE) |
 | Piper (`piper-tts`, speech) | GPL-3.0; runs in its own process (`workers/python-tts`) |
 | Chatterbox Multilingual (speech) | MIT |
+| VoxCPM2 (speech) | Apache-2.0 |
 | ACE-Step 1.5 (songs) | MIT |
 
 ## Models

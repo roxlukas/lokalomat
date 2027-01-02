@@ -1,7 +1,7 @@
 //! M4 acceptance run without the UI (PRD §13):
 //! 1. installs the Python engines from scratch (uv → Python → environment),
 //! 2. saves a voice profile from the first 20 s of a recording (with consent),
-//! 3. speaks Polish text with Piper and with the cloned voice (Chatterbox),
+//! 3. speaks Polish text with Piper and with the cloned voice,
 //! 4. optionally (`VERIFY=1`) transcribes the cloned speech with whisper.cpp
 //!    and prints the word error rate against the text.
 //!
@@ -9,6 +9,7 @@
 //!
 //! `SEED_MODELS=<dir>` copies already downloaded model files from
 //! `<dir>/<model>/<variant>/` (checked against the catalog sha256).
+//! `CLONER=voxcpm2:bf16` tests another cloning model than Chatterbox V3.
 //! `TEXT=...` replaces the spoken text (a short one for slow CPUs).
 
 use std::collections::BTreeMap;
@@ -213,8 +214,14 @@ async fn main() {
         work.join("logs"),
     );
 
+    let catalog = Catalog::embedded().unwrap();
+    let cloner =
+        std::env::var("CLONER").unwrap_or_else(|_| "chatterbox-multilingual:v3".to_owned());
+    let (cloner, cloner_variant) = cloner.split_once(':').expect("CLONER=<model>:<variant>");
+    let cloner_env = PyEnv::from_engine(&catalog.model(cloner).unwrap().engine).unwrap();
+
     // 1. One-button installation of both environments on a clean folder.
-    for env in [PyEnv::Piper, PyEnv::Chatterbox] {
+    for env in [PyEnv::Piper, cloner_env] {
         let t = Instant::now();
         tts.install(env, false).await.unwrap();
         let s = tts.status(env);
@@ -246,7 +253,7 @@ async fn main() {
         .create(&NewVoice {
             name: "Próbka 20 s",
             language: "pl",
-            model_id: Some("chatterbox-multilingual"),
+            model_id: Some(cloner),
             sample_file: &file,
             sample_ms: mono.duration_ms(),
             quality: serde_json::to_value(&quality).unwrap(),
@@ -261,7 +268,6 @@ async fn main() {
     );
 
     // 3. Speech jobs.
-    let catalog = Catalog::embedded().unwrap();
     let pick = |id: &str, variant: &str| {
         let m = catalog.models.iter().find(|m| m.id == id).unwrap().clone();
         let v = m.variant(variant).unwrap().clone();
@@ -271,8 +277,8 @@ async fn main() {
     let mut cloned_wav = None;
     for (id, variant, cloned) in [
         ("piper-pl-darkman", "medium", false),
-        ("chatterbox-multilingual", "v3", true),
-        ("chatterbox-multilingual", "v3", true),
+        (cloner, cloner_variant, true),
+        (cloner, cloner_variant, true),
     ] {
         let (m, v) = pick(id, variant);
         let files = model_files(&http, &work, &m, &v).await;

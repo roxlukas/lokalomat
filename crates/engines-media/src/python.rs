@@ -65,6 +65,10 @@ const WORKER_FILES: &[(&str, &str)] = &[
         include_str!("../../../workers/python-tts/overrides-ace-step.txt"),
     ),
     (
+        "overrides-voxcpm.txt",
+        include_str!("../../../workers/python-tts/overrides-voxcpm.txt"),
+    ),
+    (
         "lokalsi_tts/__init__.py",
         include_str!("../../../workers/python-tts/lokalsi_tts/__init__.py"),
     ),
@@ -101,6 +105,10 @@ const WORKER_FILES: &[(&str, &str)] = &[
         include_str!("../../../workers/python-tts/lokalsi_tts/adapters/chatterbox.py"),
     ),
     (
+        "lokalsi_tts/adapters/voxcpm.py",
+        include_str!("../../../workers/python-tts/lokalsi_tts/adapters/voxcpm.py"),
+    ),
+    (
         "lokalsi_tts/adapters/ace_step.py",
         include_str!("../../../workers/python-tts/lokalsi_tts/adapters/ace_step.py"),
     ),
@@ -133,18 +141,26 @@ pub fn installed_version() -> String {
 pub enum PyEnv {
     Piper,
     Chatterbox,
+    /// VoxCPM2 (ADR 0077).
+    VoxCpm,
     /// Songs with ACE-Step 1.5 (ADR 0022).
     AceStep,
 }
 
 impl PyEnv {
-    pub const ALL: [PyEnv; 3] = [PyEnv::Piper, PyEnv::Chatterbox, PyEnv::AceStep];
+    pub const ALL: [PyEnv; 4] = [
+        PyEnv::Piper,
+        PyEnv::Chatterbox,
+        PyEnv::VoxCpm,
+        PyEnv::AceStep,
+    ];
 
     /// Engine id: the `engine` of catalog models and of the engine status.
     pub fn id(self) -> &'static str {
         match self {
             PyEnv::Piper => "piper",
             PyEnv::Chatterbox => "chatterbox",
+            PyEnv::VoxCpm => "voxcpm",
             PyEnv::AceStep => "ace-step",
         }
     }
@@ -157,6 +173,7 @@ impl PyEnv {
         match self {
             PyEnv::Piper => "Piper",
             PyEnv::Chatterbox => "Chatterbox",
+            PyEnv::VoxCpm => "VoxCPM",
             PyEnv::AceStep => "ACE-Step",
         }
     }
@@ -164,6 +181,7 @@ impl PyEnv {
     fn license(self) -> &'static str {
         match self {
             PyEnv::Piper => "GPL-3.0",
+            PyEnv::VoxCpm => "Apache-2.0",
             PyEnv::Chatterbox | PyEnv::AceStep => "MIT",
         }
     }
@@ -171,7 +189,7 @@ impl PyEnv {
     fn capabilities(self) -> Vec<Capability> {
         match self {
             PyEnv::Piper => vec![Capability::Tts],
-            PyEnv::Chatterbox => vec![Capability::Tts, Capability::VoiceCloning],
+            PyEnv::Chatterbox | PyEnv::VoxCpm => vec![Capability::Tts, Capability::VoiceCloning],
             PyEnv::AceStep => vec![Capability::Music],
         }
     }
@@ -187,14 +205,18 @@ impl PyEnv {
 
     /// Extra `--overrides` file of this environment, next to `overrides.txt`.
     fn extra_overrides(self) -> Option<&'static str> {
-        (self == PyEnv::AceStep).then_some("overrides-ace-step.txt")
+        match self {
+            PyEnv::VoxCpm => Some("overrides-voxcpm.txt"),
+            PyEnv::AceStep => Some("overrides-ace-step.txt"),
+            PyEnv::Piper | PyEnv::Chatterbox => None,
+        }
     }
 
     /// Rough download size of a fresh environment, for the build list.
     fn approx_size(self) -> u64 {
         match self {
             PyEnv::Piper => 120 << 20,
-            PyEnv::Chatterbox => 4 << 30,
+            PyEnv::Chatterbox | PyEnv::VoxCpm => 4 << 30,
             PyEnv::AceStep => 6 << 30,
         }
     }
@@ -206,6 +228,10 @@ impl PyEnv {
             PyEnv::Chatterbox => {
                 "import lokalsi_tts.server, perth, chatterbox.mtl_tts, torch; \
                  assert perth.PerthImplicitWatermarker is not None, 'watermark missing'; \
+                 print('device=' + ('cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'))"
+            }
+            PyEnv::VoxCpm => {
+                "import lokalsi_tts.server, voxcpm.model.voxcpm2, torch; \
                  print('device=' + ('cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'))"
             }
             PyEnv::AceStep => {
@@ -228,7 +254,8 @@ pub fn torch_backend(
     }
     // torch 2.6 (pinned by Chatterbox) ships CUDA 11.8, 12.4 and 12.6 builds;
     // CUDA 12.x runs on every driver from 525 on. ACE-Step's torch 2.7/2.10
-    // prefer CUDA 12.8 (drivers from 570, also RTX 50), else 12.6.
+    // and VoxCPM's 2.7 prefer CUDA 12.8 (drivers from 570, also RTX 50), else 12.6.
+    let cu128 = matches!(env, PyEnv::AceStep | PyEnv::VoxCpm);
     let driver = profile.and_then(|p| {
         p.gpus
             .iter()
@@ -237,9 +264,9 @@ pub fn torch_backend(
             .max()
     });
     Some(match driver {
-        Some(d) if d >= 570 && env == PyEnv::AceStep => "cu128",
+        Some(d) if d >= 570 && cu128 => "cu128",
         Some(d) if d >= 525 => "cu126",
-        Some(_) if env == PyEnv::AceStep => "cpu",
+        Some(_) if cu128 => "cpu",
         Some(d) if d >= 452 => "cu118",
         _ => "cpu",
     })
@@ -1505,6 +1532,16 @@ mod tests {
             torch_backend(PyEnv::AceStep, "linux-x64", Some(&with_nvidia("470.82"))),
             Some("cpu")
         );
+        assert_eq!(
+            torch_backend(PyEnv::VoxCpm, "windows-x64", Some(&with_nvidia("610.88"))),
+            Some("cu128")
+        );
+        // Too old a driver for PyTorch 2.7: the processor, as for ACE-Step.
+        assert_eq!(
+            torch_backend(PyEnv::VoxCpm, "linux-x64", Some(&with_nvidia("470.82"))),
+            Some("cpu")
+        );
+        assert_eq!(PyEnv::from_engine("voxcpm"), Some(PyEnv::VoxCpm));
         assert_eq!(PyEnv::from_engine("ace-step"), Some(PyEnv::AceStep));
         // `python -c` gets one line: a stray newline + indent is an IndentationError.
         for env in PyEnv::ALL {

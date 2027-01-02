@@ -109,6 +109,74 @@ class CpuOffload(unittest.TestCase):
         self.assertFalse(use_cpu_offload(8.0, 20.0, "win32"))
 
 
+class VoxCpm(unittest.TestCase):
+    def test_text_in_leading_brackets_is_read_out(self) -> None:
+        from lokalsi_tts.adapters.voxcpm import plain_text
+
+        self.assertEqual(plain_text("(Uwaga) Zaczynamy."), "Uwaga, Zaczynamy.")
+        self.assertEqual(plain_text("（a） b (c)"), "a, b (c)")
+        self.assertEqual(plain_text("(Tylko nawias)"), "Tylko nawias")
+        self.assertEqual(plain_text("Zwykły (tekst)."), "Zwykły (tekst).")
+        self.assertEqual(plain_text("()"), "")
+
+    def _adapter(self):
+        """Adapter with a stand-in model that records the voice of every piece."""
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch is not installed in this environment")
+        from lokalsi_tts.adapters.voxcpm import VoxCpmAdapter
+
+        calls: list = []
+
+        class Model:
+            sample_rate = 48_000
+
+            def build_prompt_cache(self, reference_wav_path):
+                import soundfile
+
+                calls.append(("encode", soundfile.info(reference_wav_path).duration))
+                return f"voice {len(calls)}"
+
+            def generate_with_prompt_cache(self, target_text, prompt_cache, **_kw):
+                calls.append((target_text, prompt_cache))
+                return torch.ones(1, 480), None, None
+
+        adapter = VoxCpmAdapter()
+        adapter._model = Model()
+        return adapter, calls
+
+    def test_one_voice_for_the_whole_text_without_a_recording(self) -> None:
+        from lokalsi_tts.adapters.base import Request
+
+        adapter, calls = self._adapter()
+        request = Request(text="a b")
+        for _ in range(2):  # the next job gets a new voice
+            adapter.prepare(request)
+            adapter.synthesize("a", request)
+            adapter.synthesize("b", request)
+        self.assertEqual(
+            calls,
+            [("a", None), ("encode", 0.01), ("b", "voice 2"), ("a", None), ("encode", 0.01), ("b", "voice 5")],
+        )
+
+    def test_a_recording_is_read_once(self) -> None:
+        from lokalsi_tts.adapters.base import Request, SynthesisError
+
+        adapter, calls = self._adapter()
+        with tempfile.TemporaryDirectory() as d:
+            voice = Path(d) / "v.wav"
+            # A five-minute recording: the model hears only its beginning.
+            audio.write_wav(voice, np.zeros(300 * 8000, dtype=np.float32), 8000, {})
+            request = Request(text="a", voice=str(voice))
+            for _ in range(2):
+                adapter.prepare(request)
+                adapter.synthesize("a", request)
+        self.assertEqual(calls, [("encode", 30.0), ("a", "voice 1"), ("a", "voice 1")])
+        with self.assertRaises(SynthesisError):
+            adapter.prepare(Request(text="a", voice="missing.wav"))
+
+
 class Heartbeat(unittest.TestCase):
     def test_silence_is_filled_and_events_keep_their_order(self) -> None:
         import json

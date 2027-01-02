@@ -554,6 +554,7 @@
     "whisper-cpp": "whisper.cpp",
     "piper": "Piper",
     "chatterbox": "Chatterbox (Python)",
+    "voxcpm": "VoxCPM (Python)",
     "ace-step": "ACE-Step (Python)",
     "intro": "Silniki uruchamiają modele sztucznej inteligencji na Twoim komputerze.",
     "capabilities": {
