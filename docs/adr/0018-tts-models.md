@@ -53,7 +53,7 @@ No official source publishes a Polish quality score for any of these models.
    MIT/Apache, Polish, small enough for 6–8 GB GPUs and CPU-capable, and it adds a
    watermark to every file, which fits PRD §11. Risk: no longer maintained, so the worker
    pins exact versions and the catalogue keeps the V2 variant as a fallback.
-3. **VoxCPM2 later**: planned as a second cloning model for GPUs with ≥ 8 GB free
+3. **VoxCPM2 later** (added 2027-01-02, ADR 0077): planned as a second cloning model for GPUs with ≥ 8 GB free
    (Apache-2.0, maintained, 48 kHz), but not part of M4 – its adapter, environment and
    catalogue entry come with the listening test, so no model ships untested.
 4. **Excluded** from the catalogue: OmniVoice, XTTS-v2, Fish S2, F5-TTS, Voxtral (non-commercial

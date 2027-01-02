@@ -3436,6 +3436,129 @@
       ]
     },
     {
+      "id": "voxcpm2",
+      "name": "VoxCPM2",
+      "publisher": "OpenBMB",
+      "modality": "tts",
+      "engine": "voxcpm",
+      "description_pl": "Naturalna synteza mowy w 30 językach, w tym po polsku, z klonowaniem głosu z krótkiej próbki (wymagana zgoda osoby nagranej). Potrzebuje mocnej karty graficznej.",
+      "description_en": "Natural speech synthesis in 30 languages including Polish, with voice cloning from a short sample (consent of the recorded person required). Needs a powerful graphics card.",
+      "languages": [
+        "pl",
+        "en",
+        "de",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "nl",
+        "sv",
+        "da",
+        "no",
+        "fi",
+        "ru",
+        "el",
+        "tr",
+        "ar",
+        "he",
+        "hi",
+        "ja",
+        "ko",
+        "zh",
+        "my",
+        "id",
+        "km",
+        "lo",
+        "ms",
+        "sw",
+        "tl",
+        "th",
+        "vi"
+      ],
+      "features": [
+        "voice_cloning",
+        "polish_tts"
+      ],
+      "license": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/openbmb/VoxCPM2",
+        "commercial": "yes",
+        "eu_allowed": true,
+        "gated": false
+      },
+      "variants": [
+        {
+          "id": "bf16",
+          "label": "2B",
+          "files": [
+            {
+              "repo": "openbmb/VoxCPM2",
+              "path": "model.safetensors",
+              "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+              "size": 4580080592,
+              "sha256": "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d",
+              "role": "model"
+            },
+            {
+              "repo": "openbmb/VoxCPM2",
+              "path": "audiovae.pth",
+              "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+              "size": 376951122,
+              "sha256": "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1",
+              "role": "vae"
+            },
+            {
+              "repo": "openbmb/VoxCPM2",
+              "path": "config.json",
+              "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+              "size": 4336,
+              "sha256": "405f0dcd92f7feba6011ed4eac5c8d4f74cba9712f07fd5cfa3063bbdd95402c",
+              "role": "config"
+            },
+            {
+              "repo": "openbmb/VoxCPM2",
+              "path": "tokenizer.json",
+              "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+              "size": 3676772,
+              "sha256": "f8984687e4a92a3503d521396d454b7d68e9fdaab2a0288eb3536c7c1aa4bc20",
+              "role": "tokenizer"
+            },
+            {
+              "repo": "openbmb/VoxCPM2",
+              "path": "tokenizer_config.json",
+              "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+              "size": 5059,
+              "sha256": "e78a3ebb48a0b9437efd1823b6b726c823da89e49dd8bcc90c02419d9baa772b",
+              "role": "tokenizer"
+            },
+            {
+              "repo": "openbmb/VoxCPM2",
+              "path": "special_tokens_map.json",
+              "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+              "size": 1632,
+              "sha256": "068594063e37662c02b21acf42ebb334ef6a74fb810e68a2368f88f08351de76",
+              "role": "tokenizer"
+            }
+          ],
+          "memory_estimate_mb": 6651,
+          "platforms": [
+            "windows-x64",
+            "linux-x64",
+            "linux-arm64",
+            "macos-arm64"
+          ],
+          "recommended_backends": [
+            "cuda",
+            "metal"
+          ],
+          "recommended": true
+        }
+      ],
+      "tags": [
+        "polski"
+      ]
+    },
+    {
       "id": "ace-step-1.5",
       "name": "ACE-Step 1.5",
       "publisher": "ACE Studio & StepFun",

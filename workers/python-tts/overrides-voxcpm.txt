@@ -1,0 +1,17 @@
+# VoxCPM2 (ADR 0077): only what speaking needs. The rest of the package's
+# dependencies (web demo, training, model hub, denoiser, Chinese and English
+# text normalisation) is never imported by the worker: an override with a marker
+# that is never true removes the package.
+gradio ; python_version < '0'
+spaces ; python_version < '0'
+datasets ; python_version < '0'
+argbind ; python_version < '0'
+matplotlib ; python_version < '0'
+modelscope ; python_version < '0'
+funasr ; python_version < '0'
+addict ; python_version < '0'
+simplejson ; python_version < '0'
+sortedcontainers ; python_version < '0'
+wetext ; python_version < '0'
+inflect ; python_version < '0'
+torchcodec ; python_version < '0'

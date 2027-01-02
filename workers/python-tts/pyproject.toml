@@ -1,7 +1,7 @@
 [project]
 name = "lokalsi-tts"
 version = "0.1.0"
-description = "Lubito AI Studio speech and music worker (FastAPI): Piper, Chatterbox Multilingual, ACE-Step 1.5"
+description = "Lubito AI Studio speech and music worker (FastAPI): Piper, Chatterbox Multilingual, VoxCPM2, ACE-Step 1.5"
 requires-python = ">=3.11,<3.12"
 license = "MIT"
 authors = [{ name = "Łukasz Poźniak, AI Transformation" }]
@@ -24,6 +24,14 @@ chatterbox = [
     "torchaudio==2.6.0",
     # Perth (watermark) imports pkg_resources, which uv's bare environments lack.
     "setuptools==80.9.0",
+]
+# VoxCPM2 (ADR 0077): its web demo and training packages are dropped in
+# `overrides-voxcpm.txt`.
+voxcpm = [
+    "voxcpm==2.0.3",
+    "torch==2.7.1",
+    "torchaudio==2.7.1",
+    "transformers==4.57.6",
 ]
 # Songs (ADR 0022): ACE-Step 1.5 is only on GitHub; pinned commit. Its UI and
 # training packages are dropped in `overrides-ace-step.txt`.

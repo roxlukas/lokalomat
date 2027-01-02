@@ -64,6 +64,10 @@ def make_adapter(engine: str) -> Adapter:
         from .adapters.chatterbox import ChatterboxAdapter
 
         return ChatterboxAdapter()
+    if engine == "voxcpm":
+        from .adapters.voxcpm import VoxCpmAdapter
+
+        return VoxCpmAdapter()
     if engine == "ace-step":
         from .adapters.ace_step import AceStepAdapter
 

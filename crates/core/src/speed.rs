@@ -7,10 +7,10 @@ use crate::catalog::{Modality, Model, Variant};
 
 /// Engines whose narration is generated token by token like an LLM.
 fn tts_kind(engine: &str) -> WorkKind {
-    if engine == "piper" {
-        WorkKind::Tts
-    } else {
-        WorkKind::TtsAutoregressive
+    match engine {
+        "piper" => WorkKind::Tts,
+        "voxcpm" => WorkKind::TtsDiffusion,
+        _ => WorkKind::TtsAutoregressive,
     }
 }
 
@@ -83,6 +83,8 @@ mod tests {
             .kind,
             WorkKind::Tts
         );
+        let vox = find("voxcpm2");
+        assert_eq!(workload(vox, &vox.variants[0]).kind, WorkKind::TtsDiffusion);
         let cb = find("chatterbox-multilingual");
         assert_eq!(
             workload(cb, &cb.variants[0]).kind,
